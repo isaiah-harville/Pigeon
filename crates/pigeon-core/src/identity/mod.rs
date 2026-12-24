@@ -22,9 +22,9 @@ pub use group::{
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys,
 };
 pub(crate) use mls::{
-    CIPHERSUITE, LeafSupport, ORDER_START_EXTENSION_TYPE_ID, PERSONS_POLICY_EXTENSION_TYPE_ID,
-    POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, leaf_capabilities, pigeon_extension_types,
-    require_ciphersuite,
+    CIPHERSUITE, LINKED_POLICY_EXTENSION_TYPE_ID, LeafSupport, ORDER_START_EXTENSION_TYPE_ID,
+    PERSONS_POLICY_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_IDS,
+    PlatformMlsSigner, leaf_capabilities, pigeon_extension_types, require_ciphersuite,
 };
 pub use mls::{MlsIdentityBinding, ReservedKeyPackage};
 pub use mls_leaf::MemberId;

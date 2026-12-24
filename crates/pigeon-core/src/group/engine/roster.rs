@@ -8,17 +8,15 @@ use openmls::prelude::*;
 use crate::Error;
 use crate::group::PigeonGroupPolicy;
 use crate::identity::{
-    MemberId, MlsLeafBinding, PERSONS_POLICY_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_ID,
-    SigningPublicKey, pigeon_extension_types, require_ciphersuite,
+    LINKED_POLICY_EXTENSION_TYPE_ID, MemberId, MlsLeafBinding, PERSONS_POLICY_EXTENSION_TYPE_ID,
+    POLICY_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_IDS, SigningPublicKey, pigeon_extension_types,
+    require_ciphersuite,
 };
 
 pub(super) fn policy_extensions(
     policy: &PigeonGroupPolicy,
 ) -> Result<Extensions<GroupContext>, Error> {
-    let extension = match policy.persons() {
-        Some(_) => PERSONS_POLICY_EXTENSION_TYPE_ID,
-        None => POLICY_EXTENSION_TYPE_ID,
-    };
+    let extension = policy_extension(policy);
     Extensions::try_from(vec![
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
             &pigeon_extension_types(extension),
@@ -61,17 +59,27 @@ pub(super) fn policy_from_context(
     extensions: &Extensions<GroupContext>,
     bindings: &BTreeMap<MemberId, MlsLeafBinding>,
 ) -> Result<PigeonGroupPolicy, Error> {
-    let devices = extensions.unknown(POLICY_EXTENSION_TYPE_ID);
-    let persons = extensions.unknown(PERSONS_POLICY_EXTENSION_TYPE_ID);
-    let context = match (devices, persons) {
-        (Some(context), None) | (None, Some(context)) => context,
-        _ => return Err(Error::InvalidSignature),
+    let mut found = POLICY_EXTENSION_TYPE_IDS
+        .into_iter()
+        .filter_map(|id| extensions.unknown(id).map(|context| (id, context)));
+    let (Some((extension, context)), None) = (found.next(), found.next()) else {
+        return Err(Error::InvalidSignature);
     };
     let policy = PigeonGroupPolicy::from_context(&context.0, bindings)?;
-    if policy.persons().is_some() != persons.is_some() {
+    if policy_extension(&policy) != extension {
         return Err(Error::InvalidSignature);
     }
     Ok(policy)
+}
+
+/// Each policy version whose groups an older client can't read has its own
+/// extension, so OpenMLS keeps that client out.
+fn policy_extension(policy: &PigeonGroupPolicy) -> u16 {
+    match policy.persons() {
+        Some(persons) if persons.are_linked() => LINKED_POLICY_EXTENSION_TYPE_ID,
+        Some(_) => PERSONS_POLICY_EXTENSION_TYPE_ID,
+        None => POLICY_EXTENSION_TYPE_ID,
+    }
 }
 
 /// The policy a group's context and tree describe. Every leaf must belong to

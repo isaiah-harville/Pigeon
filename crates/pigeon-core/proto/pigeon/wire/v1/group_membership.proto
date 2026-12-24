@@ -99,6 +99,11 @@ message PendingGroupDevices {
   repeated bytes told_not_added = 6;
   // What a device of theirs rejected, for an admin to commit.
   repeated GroupDeviceRejection rejections = 7;
+  // Version 6 only: encoded SignedLinkedDevices that members sent and that the
+  // group does not follow yet, at most 4.
+  repeated bytes spoken_devices = 8;
+  // This device is to show its person's devices to those who joined.
+  bool is_introduction_due = 9;
 }
 
 message GroupDeviceMaterial {

@@ -53,7 +53,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             coordination_id,
             create.relay_url.clone(),
         )?
-        .in_directory(self.directory.as_ref());
+        .in_directory(self.founding_directory(candidate)?);
         let request_payload = request.encode();
         let request_ids: Vec<_> = (0..create.member_identities.len())
             .map(|index| format!("{command_id}:join:{index}"))
@@ -292,6 +292,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         );
         save_mls(candidate, &created.mls_storage)?;
         candidate.groups.push(stored_group(&created.engine));
+        self.plan_first_introduction(created.engine.policy(), candidate)?;
         let policy = created.engine.policy();
         let first_effect = output.outbound.len();
         output.events.push(created.event);

@@ -20,7 +20,7 @@ pub(crate) use engine::{
     AdmittedMaterial, FoundingPersons, JoinedGroup, admit_member, carries_proposal,
 };
 pub use engine::{GroupCreationConfig, GroupEngine};
-pub(crate) use evidence::{ChangeEvidence, DeviceRejection, list_to_proto, read_list};
+pub(crate) use evidence::{ChangeEvidence, DeviceRejection};
 pub use id::GroupId;
 pub(crate) use message::GROUP_MESSAGE_ID_BYTES;
 pub use message::{
@@ -28,6 +28,7 @@ pub use message::{
     GroupMessageId, RecoveryControlKind,
 };
 pub use pending::PendingMutation;
+pub(crate) use policy::{GroupPersons, LinkedChange};
 pub use policy::{PigeonGroupPolicy, PolicyError, validate_transition};
 pub use recovery::{
     RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal, relay_capability_id,

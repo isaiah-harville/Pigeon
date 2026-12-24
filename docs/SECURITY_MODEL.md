@@ -227,8 +227,15 @@ encryption. Relays learn routing metadata but never plaintext.
   - A person can be talked into scanning a stranger's code and confirming it.
   - A new device is unverified, so its person is not verified in person any more until the
     user compares safety numbers with it. Each chat gets a notice.
-  - In a group, linked devices are members of their own. A removed device that owns a
-    group can't be taken out of it.
+  - A group whose members' apps all read linked devices holds people
+    ([ADR 0024](adr/0024-a-group-holds-linked-people-and-an-old-one-is-replaced.md),
+    [design](design/linked-people-in-groups.md)). A commit that changes a person's devices
+    carries what one of those devices signed, and every member checks it. An admin can't add
+    a device to someone or take one out of them. A removed device leaves the group, also as
+    its owner, and can't come back. That needs some admin's app online, or any member's
+    if no admin has a device left. `formal/linked_groups.pv` models it.
+  - In every other group, linked devices are members of their own. A removed device that
+    owns such a group can't be taken out of it.
   - A contact learns how many devices the person has, with their names and relays, and which
     were removed.
   - `formal/linked_devices.pv` models the statements, and `formal/device_linking.pv` and

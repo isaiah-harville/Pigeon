@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 
 use super::{PigeonGroupPolicy, PolicyEvent, relay_capability_id};
 use crate::Error;
-use crate::directory::GroupList;
+use crate::directory::DeviceEvidence;
 use crate::identity::{
     IdentityPurpose, SIGNING_PUBLIC_KEY_BYTES, SecureIdentity, Signature, SigningPublicKey,
 };
@@ -96,7 +96,7 @@ impl GroupRelayControl {
         _prior_epoch: u64,
         next_epoch: u64,
         event: &PolicyEvent,
-        lists: &[GroupList],
+        lists: &[DeviceEvidence],
     ) -> Result<Option<Self>, super::PolicyError> {
         prior.validate_event(next, event, lists)?;
         if prior.coordination_id() != next.coordination_id() {

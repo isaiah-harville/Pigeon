@@ -6,11 +6,8 @@ use super::transitions::{
     difference, identities, is_sorted_unique, transition_body, validate_name, validate_relay,
     validate_transition,
 };
-use super::{
-    DEVICES_VERSION, MIN_GROUP_MEMBERS, PERSONS_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy,
-    PolicyError,
-};
-use crate::directory::{GroupList, PersonId};
+use super::{DEVICES_VERSION, MIN_GROUP_MEMBERS, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError};
+use crate::directory::{DeviceEvidence, PersonId};
 use crate::group::{
     CoordinatorBinding, GroupAction, GroupId, PolicyEvent, PolicyEventKind, RecoveryCertificate,
 };
@@ -71,17 +68,18 @@ impl PigeonGroupPolicy {
         Ok(policy)
     }
 
-    /// This new group as a version 5 one, whose members are persons of
-    /// `directory`. `lists` holds the device list of each one with an account.
+    /// This new group as one of persons: version 6 if `directory` is that of linked
+    /// people, or else version 5. `lists` says whose the devices are that belong to
+    /// someone with an account or linked devices.
     pub(crate) fn of_persons(
         mut self,
         directory: &str,
-        lists: &[GroupList],
+        lists: &[DeviceEvidence],
     ) -> Result<Self, PolicyError> {
         let devices = self.members.iter().map(MemberId::of).collect();
         let owner = MemberId::of(&self.founder);
         let persons = GroupPersons::found(directory, owner, &devices, lists)?;
-        self.policy_version = PERSONS_VERSION;
+        self.policy_version = persons.policy_version();
         self.admins = admin_devices(&persons, &self.members);
         self.persons = Some(persons);
         self.validate_invariants()?;
@@ -158,7 +156,7 @@ impl PigeonGroupPolicy {
         self.founder
     }
 
-    /// The owner, or in a version 5 group the first device they have in it. The
+    /// The owner, or in a version 5 or 6 group the first device they have in it. The
     /// founder stands for an owner who has none for a while.
     pub fn owner(&self) -> SigningPublicKey {
         let own = |member: &&SigningPublicKey| self.is_owner(**member);
@@ -181,9 +179,14 @@ impl PigeonGroupPolicy {
         owner(self) == owner(other)
     }
 
-    /// Who is in a version 5 group.
+    /// Who is in a version 5 or 6 group.
     pub(crate) fn persons(&self) -> Option<&GroupPersons> {
         self.persons.as_ref()
+    }
+
+    /// The directory of the persons here, or empty in a group of devices.
+    pub(crate) fn directory(&self) -> &str {
+        self.persons.as_ref().map_or("", GroupPersons::directory)
     }
 
     /// The person `identity` belongs to: in a version 4 group, that device.
@@ -225,7 +228,7 @@ impl PigeonGroupPolicy {
         &self,
         candidate: &Self,
         actor: SigningPublicKey,
-        lists: &[GroupList],
+        lists: &[DeviceEvidence],
     ) -> Result<PolicyEvent, PolicyError> {
         if self.persons.is_some() {
             let action = self.action_between(candidate, actor, lists)?;
@@ -415,7 +418,7 @@ impl PigeonGroupPolicy {
 }
 
 /// The devices in `members`, which is sorted, of the admins of a version 5
-/// group.
+/// or 6 group.
 pub(super) fn admin_devices(
     persons: &GroupPersons,
     members: &[SigningPublicKey],

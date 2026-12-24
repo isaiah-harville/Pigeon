@@ -135,7 +135,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         for (id, person) in persons.iter().filter(|(id, _)| persons.is_admin(id)) {
             let awaits = match self.person_in(state, id)? {
                 Some(known) => !known.effective_devices().is_empty(),
-                None => !person.missing().is_empty(),
+                None => person.awaits_device(),
             };
             if awaits {
                 return Ok(true);

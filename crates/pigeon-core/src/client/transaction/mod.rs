@@ -7,6 +7,7 @@ mod group_invite;
 mod group_join;
 mod group_messaging;
 mod group_policy;
+mod group_readmission;
 mod group_recovery;
 mod group_waiting;
 mod group_welcome;

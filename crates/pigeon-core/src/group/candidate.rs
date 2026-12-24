@@ -1,8 +1,9 @@
 use prost::Message;
 
-use super::evidence::{ChangeEvidence, DeviceRejection, list_to_proto};
+use super::evidence::{ChangeEvidence, DeviceRejection};
+use super::policy::GroupPersons;
 use crate::Error;
-use crate::directory::PinnedDirectory;
+use crate::directory::{DeviceEvidence, PinnedDirectory};
 use crate::wire::{
     MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION,
     check_version, decode_bounded, proto,
@@ -32,20 +33,25 @@ impl GroupMutationCandidate {
         Ok(candidate)
     }
 
-    /// A commit that changes who, or which devices, are in a version 5 group.
+    /// A commit that changes who, or which devices, are in a version 5 or 6 group.
     pub(crate) fn with_evidence(commit: Vec<u8>, evidence: &ChangeEvidence) -> Result<Self, Error> {
         let mut candidate = Self::new(Vec::new(), commit)?;
-        candidate.device_lists = evidence.lists.iter().map(list_to_proto).collect();
+        candidate.device_lists = evidence
+            .devices
+            .iter()
+            .map(DeviceEvidence::to_proto)
+            .collect();
         candidate.device_rejection = evidence.rejection.as_ref().map(DeviceRejection::to_proto);
         candidate.validate()?;
         Ok(candidate)
     }
 
-    /// The proof of a device change. Only a version 5 group reads it: clients
-    /// that know no version 5 skip these fields, so in an older group a client
+    /// The proof of a device change. Only a version 5 or 6 group reads it: clients
+    /// that know neither skip these fields, so in an older group a client
     /// that refused or held a commit over them would part from the others.
     pub(crate) fn evidence(
         &self,
+        persons: &GroupPersons,
         directory: Option<&PinnedDirectory>,
     ) -> Result<ChangeEvidence, Error> {
         let is_alone = self.recovery_certificate.is_empty() && self.proposals.is_empty();
@@ -58,6 +64,7 @@ impl GroupMutationCandidate {
             return Err(Error::MalformedBundle);
         }
         ChangeEvidence::from_proto(
+            persons.are_linked(),
             directory,
             &self.device_lists,
             self.device_rejection.as_ref(),

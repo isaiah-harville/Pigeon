@@ -26,7 +26,8 @@ use crate::Error;
 use crate::identity::{ContactCard, MemberId, Signature, SigningPublicKey};
 pub(crate) use graph::DeviceGraph;
 use graph::Edge;
-pub(crate) use spoken::{SpokenDevices, remember_spoken, spoken_transcript};
+pub use spoken::SpokenDevices;
+pub(crate) use spoken::{Word, remember_spoken, remember_spoken_in_group, spoken_transcript};
 
 pub(crate) use wire::{consent_transcript, link_transcript};
 
@@ -41,7 +42,7 @@ const MAX_HELD_DEVICES: usize = 12;
 const MAX_HELD_LINKS: usize = 16;
 const MAX_HELD_REMOVED: usize = 400;
 /// The devices held when that many are removed can still be removed.
-const MAX_REMOVED: usize = MAX_HELD_REMOVED + MAX_HELD_LINKS + 1;
+pub(crate) const MAX_REMOVED: usize = MAX_HELD_REMOVED + MAX_HELD_LINKS + 1;
 
 /// Why a device could not be linked or removed, or what a device said about
 /// its person's devices was refused.
@@ -131,6 +132,14 @@ impl LinkedDevices {
             first_key: key,
             graph: DeviceGraph::first(first),
             cards: BTreeMap::from([(first, card)]),
+        }
+    }
+
+    /// What this client knows, as `by` would say it.
+    pub(crate) fn word_of(&self, by: MemberId) -> Word {
+        Word {
+            by,
+            devices: self.graph.shape(),
         }
     }
 

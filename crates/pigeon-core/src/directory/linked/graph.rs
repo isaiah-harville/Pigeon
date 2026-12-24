@@ -31,6 +31,16 @@ pub(crate) struct DeviceGraph<L> {
     pub(super) removed: BTreeMap<MemberId, BTreeSet<MemberId>>,
 }
 
+impl DeviceGraph<()> {
+    pub(crate) fn is_pruned(&self) -> bool {
+        *self == self.clone().pruned()
+    }
+
+    pub(crate) fn removals(&self) -> BTreeMap<MemberId, BTreeSet<MemberId>> {
+        self.removed.clone()
+    }
+}
+
 impl<L: Clone> DeviceGraph<L> {
     pub(crate) fn first(first: MemberId) -> Self {
         Self {
@@ -52,7 +62,6 @@ impl<L: Clone> DeviceGraph<L> {
         self.first
     }
 
-    /// The person's devices now.
     pub(crate) fn current(&self) -> BTreeSet<MemberId> {
         self.reached()
             .into_keys()
@@ -68,6 +77,15 @@ impl<L: Clone> DeviceGraph<L> {
             .chain(self.removed.keys().copied())
             .chain([self.first])
             .collect()
+    }
+
+    /// The first device and each one with a link: what signatures show to be the
+    /// person's, now or once.
+    pub(crate) fn shown_devices(&self) -> impl Iterator<Item = MemberId> {
+        self.links
+            .keys()
+            .map(|edge| edge.device)
+            .chain([self.first])
     }
 
     pub(crate) fn is_removed(&self, device: &MemberId) -> bool {

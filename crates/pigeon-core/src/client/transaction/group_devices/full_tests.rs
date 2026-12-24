@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::client::event::{GroupInviteEnvelopeOutcome, GroupMessageOutcome};
 use crate::client::{ClientCommand, ClientOutput};
+use crate::directory::DeviceEvidence;
 use crate::directory::{AccountName, DeviceList, ListedDevice, PinnedDirectory};
 use crate::group::{CoordinatorBinding, CoordinatorChain, GroupId, GroupRelayRegistration};
 use crate::identity::{ContactCard, GroupMemberKeys, IdentityError, Signature, SigningKeypair};
@@ -89,7 +90,7 @@ fn full_group() -> (
         CoordinatorBinding::new([8; 32], root(201)),
     )
     .unwrap()
-    .of_persons(DIRECTORY, &[list])
+    .of_persons(DIRECTORY, &[DeviceEvidence::Listed(list)])
     .unwrap();
     let mut state = client.state.clone();
     state.groups.push(proto::StoredGroup {

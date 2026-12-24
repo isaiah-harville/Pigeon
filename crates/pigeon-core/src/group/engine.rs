@@ -1,7 +1,9 @@
 use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
+mod admission;
 mod creation;
-pub(crate) use creation::{FoundingPersons, JoinedGroup, admit_member};
+pub(crate) use admission::{FoundingPersons, admit_member};
+pub(crate) use creation::JoinedGroup;
 pub(crate) use mutation::carries_proposal;
 mod mutation;
 mod persons;

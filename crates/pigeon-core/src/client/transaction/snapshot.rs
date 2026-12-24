@@ -45,6 +45,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(snapshot)
     }
 
+    /// For a change that no checkpoint holds.
+    pub(super) fn forget_snapshot(&mut self) {
+        let cached = self.snapshot.get_mut();
+        *cached.unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     fn project_snapshot(&self) -> Result<ClientSnapshot, Error> {
         let local_identity = self
             .identity

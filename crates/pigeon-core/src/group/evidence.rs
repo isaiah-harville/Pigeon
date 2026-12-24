@@ -1,40 +1,43 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! What a commit of a version 5 group carries to show that a change of a
+//! What a commit of a version 5 or 6 group carries to show that a change of a
 //! person's devices is theirs or their directory's, and not the admin's idea.
 
 use super::GroupId;
 use super::policy::PigeonGroupPolicy;
 use crate::Error;
-use crate::directory::{GroupList, PinnedDirectory};
+use crate::directory::{DeviceEvidence, PinnedDirectory};
 use crate::identity::{IdentityPurpose, MemberId, SecureIdentity, Signature, SigningPublicKey};
 use crate::wire::proto;
+use prost::Message;
 
 const REJECTION_DOMAIN: &[u8] = b"pigeon.group.device-rejection.v1";
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ChangeEvidence {
-    pub(crate) lists: Vec<GroupList>,
+    pub(crate) devices: Vec<DeviceEvidence>,
     pub(crate) rejection: Option<DeviceRejection>,
 }
 
 impl ChangeEvidence {
     pub(crate) fn encoded_len(&self) -> usize {
-        let lists = self.lists.iter().map(|list| list.held().signed().len());
-        lists.sum()
+        self.devices
+            .iter()
+            .map(|evidence| evidence.to_proto().encoded_len())
+            .sum()
     }
 
-    pub(crate) fn of_lists(lists: Vec<GroupList>) -> Self {
+    pub(crate) fn of_devices(devices: Vec<DeviceEvidence>) -> Self {
         Self {
-            lists,
+            devices,
             rejection: None,
         }
     }
 
     pub(crate) fn of_rejection(rejection: DeviceRejection) -> Self {
         Self {
-            lists: Vec::new(),
+            devices: Vec::new(),
             rejection: Some(rejection),
         }
     }
@@ -42,33 +45,22 @@ impl ChangeEvidence {
     /// Reads what a commit carried. A list is trusted only if `directory` pins
     /// the key that signed it.
     pub(crate) fn from_proto(
+        is_linked: bool,
         directory: Option<&PinnedDirectory>,
-        lists: &[proto::GroupListEvidence],
+        devices: &[proto::GroupListEvidence],
         rejection: Option<&proto::GroupDeviceRejection>,
     ) -> Result<Self, Error> {
         Ok(Self {
-            lists: lists
+            devices: devices
                 .iter()
-                .map(|list| read_list(directory, list))
+                .map(|evidence| match is_linked {
+                    true => DeviceEvidence::read_linked(evidence),
+                    false => DeviceEvidence::read_list(directory, evidence),
+                })
                 .collect::<Result<_, _>>()?,
             rejection: rejection.map(DeviceRejection::from_proto).transpose()?,
         })
     }
-}
-
-pub(crate) fn list_to_proto(list: &GroupList) -> proto::GroupListEvidence {
-    proto::GroupListEvidence {
-        signed_list: list.held().signed().to_vec(),
-        signer_id: list.signer().to_vec(),
-    }
-}
-
-pub(crate) fn read_list(
-    directory: Option<&PinnedDirectory>,
-    list: &proto::GroupListEvidence,
-) -> Result<GroupList, Error> {
-    let signer = crate::wire::fixed(&list.signer_id, Error::MalformedBundle)?;
-    GroupList::read(directory, &list.signed_list, signer).map_err(|_| Error::InvalidSignature)
 }
 
 /// A device's signed word that a newer device of its person is not theirs.

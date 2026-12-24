@@ -54,15 +54,7 @@ impl LinkedDevices {
                     consent_signature: link.by_device.to_vec(),
                 })
                 .collect(),
-            removed: self
-                .graph
-                .removed
-                .iter()
-                .map(|(device, kept)| proto::RemovedDevice {
-                    member_id: bytes(device),
-                    kept_member_ids: kept.iter().map(bytes).collect(),
-                })
-                .collect(),
+            removed: self.graph.removed_to_proto(),
             contact_cards: self.cards.values().map(ContactCard::encode).collect(),
         }
     }
@@ -195,6 +187,53 @@ impl LinkedDevices {
             return Err(malformed("a device has no contact card"));
         }
         Ok(read)
+    }
+}
+
+impl<L> DeviceGraph<L> {
+    fn removed_to_proto(&self) -> Vec<proto::RemovedDevice> {
+        let bytes = |member: &MemberId| member.as_bytes().to_vec();
+        self.removed
+            .iter()
+            .map(|(device, kept)| proto::RemovedDevice {
+                member_id: bytes(device),
+                kept_member_ids: kept.iter().map(bytes).collect(),
+            })
+            .collect()
+    }
+}
+
+/// How a group's policy holds it. Its members checked the signatures before.
+impl DeviceGraph<()> {
+    pub(crate) fn to_proto(&self) -> (Vec<proto::GroupDeviceLink>, Vec<proto::RemovedDevice>) {
+        let links = self.links.keys().map(|edge| proto::GroupDeviceLink {
+            member_id: edge.device.as_bytes().to_vec(),
+            linked_by: edge.linked_by.as_bytes().to_vec(),
+        });
+        (links.collect(), self.removed_to_proto())
+    }
+
+    pub(crate) fn from_proto(
+        first: &[u8],
+        said: &[proto::GroupDeviceLink],
+        removed: &[proto::RemovedDevice],
+    ) -> Result<Self, LinkError> {
+        if said.len() > MAX_HELD_LINKS || removed.len() > MAX_REMOVED {
+            return Err(LinkError::Malformed("too many devices"));
+        }
+        let mut links = BTreeMap::new();
+        for link in said {
+            let edge = Edge {
+                device: member(&link.member_id)?,
+                linked_by: member(&link.linked_by)?,
+            };
+            in_order(&mut links, edge, ())?;
+        }
+        Ok(Self {
+            first: member(first)?,
+            links,
+            removed: read_removed(removed)?,
+        })
     }
 }
 

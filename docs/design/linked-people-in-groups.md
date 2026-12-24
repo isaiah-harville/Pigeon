@@ -50,8 +50,10 @@ message SignedLinkedDevices {
 // In GroupPerson, for a linked person. Every member computes it.
 message GroupLinkedDevices {
   bytes first_member_id = 1;
-  repeated LinkedEdge links = 2;       // device, linked_by
+  repeated GroupDeviceLink links = 2;    // member_id, linked_by
   repeated RemovedDevice removed = 3;
+  repeated bytes former_ids = 4;         // rule 6
+  repeated bytes moved_ids = 5;          // leaves older than their device's link
 }
 ```
 
@@ -83,10 +85,16 @@ device is linked, the group renames them to the linked person. A contact's chat 
 4. Leaves of devices that are not current go, in the same commit. A device that comes in must be
    current, and its leaf must not name another person.
 5. A device that is in the group on its own joins a linked person only by a statement that *it*
-   signed. It brings its role along. Its consent alone isn't enough, because it may
-   have cancelled that.
-6. A device that any person in the group removed can't be added again, also not as a person of
-   its own, by an invite link for example.
+   signed, or because it is that person's first device, whose id is the person. It brings its
+   role along. The consent of another device isn't enough, because it may have cancelled that.
+6. A removed device can't be added again, also not as a person of its own, by an invite link for
+   example. This holds for the first device and for each one whose link the group was shown. A
+   bare claim that a device was removed shuts nobody out, or a person could bar a stranger.
+
+**What the group stores** for a linked person is the first device's id, each link without its
+signatures, each removal with the links it keeps, and the ids that rule 6 bars. A leaf that is
+older than its device's link names no person, so the group also lists those devices. With the most
+links and removals that a statement may hold, this is about 20 KB in the group's context.
 
 **The group's order settles two devices that remove each other.** The relay's coordinator puts
 commits in one order. The first removal counts, and the other device's word is refused from
@@ -127,7 +135,8 @@ out. That is a change to the relay and to who is trusted, so it isn't made here.
 
 Someone who joins gets the group's state from the admin who added them. Until they have seen a
 signed statement, only that admin says that two devices are Alice's. So each person with
-several devices has one of them send its statement to the group when someone joins. An app
+several devices has one of them send its statement to the group when another person's device
+joins, and when it joins itself. An app
 shows a person as confirmed when the user knows them as a contact with these devices, or when
 it has checked such a statement. Until then events name the device and no person.
 
@@ -288,7 +297,7 @@ version 5. Nothing of SDK 3.0.0 changes its shape.
 
 1. `docs(design): groups that know linked people`
 2. `feat(core): linked devices sign what they say`
-3. `feat(core): groups of linked people`, with `linked_groups.pv`
+3. `feat(core): groups of linked people`, with `linked_groups.pv` and end-to-end runs
 4. `feat(core): move a group to a new one`, with `group_move.pv`
-5. `feat(client): keep linked people's devices in groups`, with end-to-end runs
+5. `feat(client): move a group`, with an end-to-end run
 6. `feat(sdk): move groups from Swift and Python`, with the guide

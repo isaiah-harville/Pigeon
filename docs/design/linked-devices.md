@@ -433,9 +433,9 @@ person's devices in it go.
 ### The next unit: groups that know linked people
 
 In a version 4 group two gaps stay: a plain member's new device waits for an admin, and a
-lost owner's device cannot be taken out. Until the next unit is built, `still_in_groups` names
-each group where a lost owner's device stays.
-[Groups that know linked people](linked-people-in-groups.md) closes both.
+lost owner's device cannot be taken out. `still_in_groups` names each group where it stays.
+[Groups that know linked people](linked-people-in-groups.md) close both. A new group is
+one of those if every member's app reads linked devices.
 
 Other members see the new device as another member, with the name on its card. A host can
 file it under the person by its contact.

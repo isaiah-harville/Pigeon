@@ -7,11 +7,8 @@ use super::device_transitions::device_transition;
 use super::person_transitions::{Changed, PersonChange, person_transition, proposed_action};
 use super::persons::GroupPersons;
 use super::state::admin_devices;
-use super::{
-    DEVICES_VERSION, MIN_GROUP_MEMBERS, PERSONS_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy,
-    PolicyError,
-};
-use crate::directory::GroupList;
+use super::{DEVICES_VERSION, MIN_GROUP_MEMBERS, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError};
+use crate::directory::DeviceEvidence;
 use crate::group::{GroupAction, PolicyEvent, PolicyEventKind};
 use crate::identity::{GroupMemberKeys, MemberId, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, proto};
@@ -23,7 +20,7 @@ impl PigeonGroupPolicy {
         &self,
         next: &Self,
         event: &PolicyEvent,
-        lists: &[GroupList],
+        lists: &[DeviceEvidence],
     ) -> Result<(), PolicyError> {
         if self.group_id != next.group_id
             || self.persons.is_none() && self.coordination_id != next.coordination_id
@@ -153,7 +150,7 @@ impl PigeonGroupPolicy {
     }
 
     /// Leaves this group may have. The relay takes 128 capabilities for a
-    /// group, and one of a version 5 group's belongs to no device.
+    /// group, and one of a version 5 or 6 group's belongs to no device.
     pub(crate) fn max_leaves(&self) -> usize {
         match self.persons {
             Some(_) => MAX_GROUP_MEMBERS - 1,
@@ -162,10 +159,10 @@ impl PigeonGroupPolicy {
     }
 
     pub(super) fn validate_invariants(&self) -> Result<(), PolicyError> {
-        let version = match self.persons {
-            Some(_) => PERSONS_VERSION,
-            None => DEVICES_VERSION,
-        };
+        let version = self
+            .persons
+            .as_ref()
+            .map_or(DEVICES_VERSION, GroupPersons::policy_version);
         if self.protocol_version != PROTOCOL_VERSION || self.policy_version != version {
             return Err(PolicyError::UnsupportedVersion);
         }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! How a version 5 policy changes: roles and membership go by person.
+//! How a version 5 or 6 policy changes: roles and membership go by person.
 
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ use super::persons::GroupPersons;
 use super::state::admin_devices;
 use super::transitions::{difference, settings_transition};
 use super::{PigeonGroupPolicy, PolicyError};
-use crate::directory::{GroupList, PersonId};
+use crate::directory::{DeviceEvidence, PersonId};
 use crate::group::{GroupAction, PolicyEvent, PolicyEventKind};
 use crate::identity::{GroupMemberKeys, MemberId, SigningPublicKey};
 
@@ -35,10 +35,10 @@ impl PigeonGroupPolicy {
     pub(super) fn add_persons(
         &mut self,
         member_keys: &[GroupMemberKeys],
-        lists: &[GroupList],
+        evidence: &[DeviceEvidence],
     ) -> Result<PersonChange, PolicyError> {
         let added = device_ids(member_keys);
-        self.persons_mut()?.add(&added, lists)?;
+        self.persons_mut()?.add(&added, evidence)?;
         let subjects = self.add_leaves(member_keys)?;
         Ok(PersonChange {
             subjects,
@@ -64,16 +64,17 @@ impl PigeonGroupPolicy {
 
     pub(super) fn sync_devices(
         &mut self,
-        list: &GroupList,
+        evidence: &DeviceEvidence,
         member_keys: &[GroupMemberKeys],
     ) -> Result<PersonChange, PolicyError> {
-        let followed = self.persons_mut()?.follow(list, &device_ids(member_keys))?;
+        let added = device_ids(member_keys);
+        let followed = self.persons_mut()?.follow(evidence, &added)?;
         let removed = self.remove_leaves(&followed.removed);
         let subjects = self.add_leaves(member_keys)?;
         Ok(PersonChange {
             subjects,
             removed,
-            person: Some(list.held().person_id()),
+            person: Some(evidence.person_id()),
         })
     }
 
@@ -172,13 +173,13 @@ impl PigeonGroupPolicy {
         }
     }
 
-    /// The action that would turn this version 5 policy into `next`. The caller
+    /// The action that would turn this version 5 or 6 policy into `next`. The caller
     /// applies it and compares, so a wrong guess is refused.
     pub(super) fn action_between(
         &self,
         next: &Self,
         actor: SigningPublicKey,
-        lists: &[GroupList],
+        evidence: &[DeviceEvidence],
     ) -> Result<GroupAction, PolicyError> {
         let (Some(before), Some(after)) = (&self.persons, &next.persons) else {
             return Err(PolicyError::UnexpectedTransition);
@@ -186,12 +187,9 @@ impl PigeonGroupPolicy {
         if self.coordination_id != next.coordination_id {
             return Ok(GroupAction::DropLostAdmins {
                 actor,
-                lists: lists.to_vec(),
+                evidence: evidence.to_vec(),
                 coordination_id: next.coordination_id,
             });
-        }
-        if lists.len() > 1 && !adds_persons_after(before, after) {
-            return Err(PolicyError::UnexpectedTransition);
         }
         let member_keys = || {
             next.member_keys
@@ -200,46 +198,52 @@ impl PigeonGroupPolicy {
                 .cloned()
                 .collect()
         };
-        let adds_persons = adds_persons_after(before, after);
+        let adds_persons = after.iter().any(|(id, _)| before.get(id).is_none());
         let gone = before.iter().find(|(id, _)| after.get(id).is_none());
         let promoted = next.role_change(self);
         let demoted = self.role_change(next);
-        Ok(if adds_persons {
-            GroupAction::AddPersons {
-                actor,
-                member_keys: member_keys(),
-                lists: lists.to_vec(),
-            }
-        } else if let [list] = lists {
-            GroupAction::SyncDevices {
-                actor,
-                list: list.clone(),
-                member_keys: member_keys(),
-            }
-        } else if let Some((person, _)) = gone {
-            GroupAction::RemovePerson {
-                actor,
-                person: *person,
-            }
-        } else if let Some(subject) = promoted {
-            GroupAction::Promote { actor, subject }
-        } else if let Some(subject) = demoted {
-            GroupAction::Demote { actor, subject }
-        } else if self.name != next.name {
-            GroupAction::Rename {
-                actor,
-                name: next.name.clone(),
-            }
-        } else if self.relay_url != next.relay_url {
-            GroupAction::SetRelay {
-                actor,
-                relay_url: next.relay_url.clone(),
-            }
-        } else if !self.dissolved && next.dissolved {
-            GroupAction::Dissolve { actor }
-        } else {
-            return Err(PolicyError::UnexpectedTransition);
-        })
+        Ok(
+            if let [evidence] = evidence
+                && before.has_person_in(evidence)
+            {
+                GroupAction::SyncDevices {
+                    actor,
+                    evidence: evidence.clone(),
+                    member_keys: member_keys(),
+                }
+            } else if adds_persons {
+                GroupAction::AddPersons {
+                    actor,
+                    member_keys: member_keys(),
+                    evidence: evidence.to_vec(),
+                }
+            } else if !evidence.is_empty() {
+                return Err(PolicyError::UnexpectedTransition);
+            } else if let Some((person, _)) = gone {
+                GroupAction::RemovePerson {
+                    actor,
+                    person: *person,
+                }
+            } else if let Some(subject) = promoted {
+                GroupAction::Promote { actor, subject }
+            } else if let Some(subject) = demoted {
+                GroupAction::Demote { actor, subject }
+            } else if self.name != next.name {
+                GroupAction::Rename {
+                    actor,
+                    name: next.name.clone(),
+                }
+            } else if self.relay_url != next.relay_url {
+                GroupAction::SetRelay {
+                    actor,
+                    relay_url: next.relay_url.clone(),
+                }
+            } else if !self.dissolved && next.dissolved {
+                GroupAction::Dissolve { actor }
+            } else {
+                return Err(PolicyError::UnexpectedTransition);
+            },
+        )
     }
 
     /// A device of someone who is an admin here and not in `other`.
@@ -259,13 +263,13 @@ pub(super) fn person_transition(
         GroupAction::AddPersons {
             actor,
             member_keys,
-            lists,
+            evidence,
         } => {
             prior.require_admin(actor)?;
             if member_keys.is_empty() {
                 return Err(PolicyError::InvalidRoster);
             }
-            let change = next.add_persons(member_keys, lists)?;
+            let change = next.add_persons(member_keys, evidence)?;
             (PolicyEventKind::MemberAdded, *actor, change)
         }
         GroupAction::Remove { actor, subject } => {
@@ -283,11 +287,11 @@ pub(super) fn person_transition(
         }
         GroupAction::SyncDevices {
             actor,
-            list,
+            evidence,
             member_keys,
         } => {
             prior.require_commits_requests(actor)?;
-            let change = next.sync_devices(list, member_keys)?;
+            let change = next.sync_devices(evidence, member_keys)?;
             if !next.has_member(actor) {
                 return Err(PolicyError::Unauthorized);
             }
@@ -295,10 +299,10 @@ pub(super) fn person_transition(
         }
         GroupAction::DropLostAdmins {
             actor,
-            lists,
+            evidence,
             coordination_id,
         } => {
-            let change = next.drop_lost_admins(actor, lists, *coordination_id)?;
+            let change = next.drop_lost_admins(actor, evidence, *coordination_id)?;
             (PolicyEventKind::DevicesChanged, *actor, change)
         }
         GroupAction::RejectDevice {
@@ -336,10 +340,6 @@ pub(super) fn person_transition(
     })
 }
 
-fn adds_persons_after(before: &GroupPersons, after: &GroupPersons) -> bool {
-    after.iter().any(|(id, _)| before.get(id).is_none())
-}
-
 fn device_ids(member_keys: &[GroupMemberKeys]) -> BTreeSet<MemberId> {
     member_keys
         .iter()
@@ -347,7 +347,7 @@ fn device_ids(member_keys: &[GroupMemberKeys]) -> BTreeSet<MemberId> {
         .collect()
 }
 
-/// The action an event of a version 5 group stands for, by the member who sent
+/// The action an event of a version 5 or 6 group stands for, by the member who sent
 /// its proposal rather than the one who committed it.
 pub(super) fn proposed_action(
     next: &PigeonGroupPolicy,

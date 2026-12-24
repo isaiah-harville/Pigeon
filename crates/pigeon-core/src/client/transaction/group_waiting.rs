@@ -117,6 +117,7 @@ fn known_about(state: &proto::ClientCheckpoint, group_id: &[u8]) -> Vec<u8> {
     for person in &state.persons {
         known.update(&person.person_id);
         known.update(Sha256::digest(&person.signed_list));
+        known.update(Sha256::digest(&person.linked_devices));
     }
     for group in state
         .groups

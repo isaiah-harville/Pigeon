@@ -5,6 +5,7 @@
 //! gives and takes on the way. Every list goes through the same check and into
 //! the same store as one the host fetched.
 
+use super::speaking::{mark_shown, plan_introduction};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
@@ -13,22 +14,38 @@ use crate::client::transaction::group_invitation::{
 };
 use crate::client::transaction::persons::{self, Notices};
 use crate::client::{AppEvent, ClientOutput};
-use crate::directory::{DirectoryError, GroupList, HeldList, PersonId, PinnedDirectory};
+use crate::directory::{
+    DeviceEvidence, DirectoryError, GroupList, HeldList, LINKED_DIRECTORY, PersonId,
+};
 use crate::group::{ChangeEvidence, FoundingPersons, PigeonGroupPolicy, PolicyError};
 use crate::identity::{GroupJoinMaterial, GroupJoinRequest, LeafSupport, MemberId, SecureIdentity};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    /// Whether a group with these members can be one of persons: this host
-    /// pinned a directory, and each member's client can follow and showed the
-    /// list of the account it names. Anyone else keeps it a group of devices.
+    /// The directory of a group this client makes, or empty for a group of devices
+    /// only. One that is pinned comes first. Linked people need none.
+    pub(in crate::client::transaction) fn founding_directory(
+        &self,
+        state: &proto::ClientCheckpoint,
+    ) -> Result<&str, Error> {
+        let is_linked = persons::own_account(state)?.is_some_and(|own| own.is_linked());
+        Ok(match &self.directory {
+            Some(pinned) if !is_linked => pinned.name(),
+            _ if self.reads_links => LINKED_DIRECTORY,
+            _ => "",
+        })
+    }
+
+    /// Whether a group with these members can be one of persons: this client
+    /// can make one, and each member's client can follow and showed whose device it
+    /// is. Anyone else keeps it a group of devices.
     pub(in crate::client::transaction) fn can_found_persons(
         &self,
         state: &proto::ClientCheckpoint,
         materials: &[GroupJoinMaterial],
     ) -> Result<bool, Error> {
-        if self.directory.is_none() {
+        if self.founding_directory(state)?.is_empty() {
             return Ok(false);
         }
         match self.founding_persons(state, materials) {
@@ -45,16 +62,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         state: &proto::ClientCheckpoint,
         materials: &[GroupJoinMaterial],
     ) -> Result<FoundingPersons, Error> {
-        let mut lists = self.evidence_for(state, materials)?.lists;
-        let own_account = self.own_support(state)?.person();
+        let directory = self.founding_directory(state)?.to_owned();
+        let mut lists = self.evidence_for(state, &directory, materials)?.devices;
+        let own_account = self.own_support(state, &directory)?.person();
         if let Some(own) = own_account.map(PersonId::Account)
-            && !lists.iter().any(|list| list.held().person_id() == own)
+            && !lists.iter().any(|evidence| evidence.person_id() == own)
         {
-            let list = self.list_naming(state, &own, &self.member_id()?)?;
-            lists.push(list.ok_or(DirectoryError::NoList)?);
+            lists.push(self.own_evidence(state, &directory, &own)?);
         }
         Ok(FoundingPersons {
-            directory: self.pinned_directory()?.name().to_owned(),
+            directory,
             own_account,
             lists,
         })
@@ -105,15 +122,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &proto::ClientCheckpoint,
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<GroupJoinMaterial, Error> {
-        let is_same_directory = self
-            .directory
-            .as_ref()
-            .is_some_and(|pinned| pinned.name() == request.directory());
-        let support = if is_same_directory {
-            self.own_support(candidate)?
-        } else {
-            LeafSupport::Devices
-        };
+        let support = self.own_support(candidate, request.directory())?;
         let material = GroupJoinMaterial::issue_with(
             &self.identity,
             request.requester_identity(),
@@ -123,23 +132,59 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             support,
             storage,
         )?;
-        let own = match support.person() {
-            Some(own) => self.vouched_list(candidate, &PersonId::Account(own))?,
-            None => None,
+        let Some(own) = support.person() else {
+            return Ok(material);
         };
+        if matches!(support, LeafSupport::Linked(_)) {
+            let own = persons::own_links(candidate)?.ok_or(Error::Serialization)?;
+            return Ok(material.with_linked_devices(&self.speak(&own)?));
+        }
+        let own = self.vouched_list(candidate, &PersonId::Account(own))?;
         Ok(match own {
             Some(list) => material.with_list(list.held().signed().to_vec()),
             None => material,
         })
     }
 
-    /// How this device joins a group of the pinned directory's persons.
-    pub(in crate::client::transaction) fn own_support(
+    /// How this device joins a group whose persons are `directory`'s. It is one of
+    /// devices for whoever does not know that directory.
+    fn own_support(
         &self,
         state: &proto::ClientCheckpoint,
+        directory: &str,
     ) -> Result<LeafSupport, Error> {
-        let own = persons::own_account(state)?.filter(|own| !own.is_linked());
+        let own = persons::own_account(state)?;
+        if directory == LINKED_DIRECTORY {
+            if !self.reads_links || own.is_some_and(|own| !own.is_linked()) {
+                return Ok(LeafSupport::Devices);
+            }
+            let local = self.member_id()?;
+            let linked = persons::own_links(state)?;
+            let linked = linked.filter(|linked| linked.current().contains(&local));
+            return Ok(LeafSupport::Linked(
+                linked.map(|linked| linked.account().digest()),
+            ));
+        }
+        let pinned = self.directory.as_ref();
+        if !pinned.is_some_and(|pinned| pinned.name() == directory) {
+            return Ok(LeafSupport::Devices);
+        }
+        let own = own.filter(|own| !own.is_linked());
         Ok(LeafSupport::Persons(own.map(|account| account.digest())))
+    }
+
+    fn own_evidence(
+        &self,
+        state: &proto::ClientCheckpoint,
+        directory: &str,
+        own: &PersonId,
+    ) -> Result<DeviceEvidence, Error> {
+        if directory == LINKED_DIRECTORY {
+            let own = persons::own_links(state)?.ok_or(DirectoryError::NoList)?;
+            return Ok(DeviceEvidence::Linked(Box::new(self.speak(&own)?)));
+        }
+        let list = self.list_naming(state, own, &self.member_id()?)?;
+        Ok(DeviceEvidence::Listed(list.ok_or(DirectoryError::NoList)?))
     }
 
     /// Takes the device list a member sent with their join material.
@@ -165,17 +210,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate,
             output,
         )
-    }
-
-    /// The directory to name in a join request for a group. A member of a version 4
-    /// group is one device, so its leaf names no account.
-    pub(in crate::client::transaction) fn directory_of(
-        &self,
-        policy: &PigeonGroupPolicy,
-    ) -> Option<&PinnedDirectory> {
-        self.directory
-            .as_ref()
-            .filter(|_| policy.persons().is_some())
     }
 
     /// Stores a verified list that came with a group change. One that is no
@@ -205,13 +239,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    /// The evidence for adding `materials` to a version 5 group: each person's
-    /// device list, which must name the device now.
+    /// The evidence for adding `materials` to a group whose persons are
+    /// `directory`'s: who each device belongs to now.
     pub(in crate::client::transaction) fn evidence_for(
         &self,
         state: &proto::ClientCheckpoint,
+        directory: &str,
         materials: &[GroupJoinMaterial],
     ) -> Result<ChangeEvidence, Error> {
+        if directory == LINKED_DIRECTORY {
+            let evidence = self.linked_evidence_for(state, materials)?;
+            return Ok(ChangeEvidence::of_devices(evidence));
+        }
         let mut lists: Vec<GroupList> = Vec::new();
         for material in materials {
             let LeafSupport::Persons(claimed) = material.support()? else {
@@ -228,7 +267,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 lists.push(list);
             }
         }
-        Ok(ChangeEvidence::of_lists(lists))
+        let devices = lists.into_iter().map(DeviceEvidence::Listed).collect();
+        Ok(ChangeEvidence::of_devices(devices))
     }
 
     /// The person's list, if it still stands for `device`.
@@ -246,6 +286,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         } else {
             Ok(None)
         }
+    }
+
+    /// The others in a group that this device just made or joined have only an
+    /// admin's word for its person's devices.
+    pub(in crate::client::transaction) fn plan_first_introduction(
+        &self,
+        policy: &PigeonGroupPolicy,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<(), Error> {
+        let members: Vec<_> = policy.members().iter().map(MemberId::of).collect();
+        plan_introduction(candidate, policy, &self.member_id()?, &members);
+        Ok(())
     }
 
     /// Asks the host for the list of each person in a group this client just
@@ -286,15 +338,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    /// Stores the lists a canonical change carried. The merge checked them.
+    /// Stores what a canonical change showed. The merge checked it.
     pub(in crate::client::transaction) fn stage_follow_group_change(
         &self,
         command_id: &str,
+        policy: &PigeonGroupPolicy,
         evidence: ChangeEvidence,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        for (index, list) in evidence.lists.iter().enumerate() {
+        for said in evidence.devices.iter().filter_map(DeviceEvidence::as_said) {
+            mark_shown(candidate, policy, said);
+        }
+        let lists = evidence.devices.iter().filter_map(DeviceEvidence::as_list);
+        for (index, list) in lists.enumerate() {
             self.stage_take_group_list(
                 &format!("{command_id}:list:{index}"),
                 list.held().clone(),

@@ -145,6 +145,18 @@ link-undoes-a-removal	linked_devices	removed-device-never-comes-back,removed-dev
 removed-device-still-speaks	linked_devices	removed-device-is-not-believed	  if teller = from || teller = third then	  if teller = from || teller = third || teller = removed then
 no-reserved-directory-name	linked_devices	linked-person-is-no-directory-account	  if directory <> linked_directory then	  if true then
 removal-by-any-sender	linked_devices	only-the-persons-devices-remove-one	  if from = first || from = second then	  if true then
+no-link-check-in-a-group-commit	linked_groups	device-enters-a-linked-group-only-by-a-confirmed-link	  if checksign(by_linker, first_key, link_transcript(first, first, second)) then	  if true then
+added-device-not-in-the-statement	linked_groups	device-enters-a-linked-group-only-by-a-confirmed-link	    if added = second then	    if true then
+linked-leaf-for-another-group	linked_groups	device-enters-only-a-linked-group-it-agreed-to-join	    if checksign(material, added_key, join_material(linked_person(first), group)) then	    in(net, other: groupid);    if checksign(material, added_key, join_material(linked_person(first), other)) then
+no-consent-check-in-a-group-commit	linked_groups	lone-device-becomes-someones-only-by-its-own-consent	  if checksign(by_device, second_key, consent_transcript(first, first, second)) then	  if true then
+no-word-signature-check-in-a-group	linked_groups	device-leaves-only-on-its-persons-word,lost-owner-leaves-only-on-its-persons-word	    if checksign(left, from_key, spoken_transcript(from, after)) then	    if true then
+anyone-speaks-for-a-person-in-a-group	linked_groups	device-leaves-only-on-its-persons-word,lost-owner-leaves-only-on-its-persons-word	    if from = first || from = second then	    if true then
+word-does-not-name-its-speaker-or-devices	linked_groups	device-leaves-only-on-its-persons-word,lost-owner-leaves-only-on-its-persons-word	fun spoken_transcript(memberid, bitstring): bitstring [data].	fun spoken(memberid): bitstring [data]. letfun spoken_transcript(by: memberid, all: bitstring) = spoken(by).
+lost-owner-commits-its-own-removal	linked_groups	lost-owner-device-does-not-commit-its-own-removal	      if actor <> removed then	      if true then
+removed-devices-links-stand-in-a-group	linked_groups	only-confirmed-devices-join-after-a-removal	(linker = removed && third = kept)	linker = removed
+group-lets-a-link-undo-a-removal	linked_groups	removed-device-never-comes-back-to-a-group	      if third <> removed then	      if true then
+group-forgets-whose-a-removed-device-was	linked_groups	removed-device-is-nobody-elses-either	      if moved <> removed then	      if true then
+removed-device-still-speaks-in-a-group	linked_groups	group-follows-no-word-of-a-removed-device	      if last = from || last = third then	      if last = from || last = third || last = removed then
 link-without-the-typed-code	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	    get shown(=p, on, =expected) in	
 link-nonce-not-committed-to	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	if commitment(names, nonce) = committed then	if true then
 link-code-names-no-device	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	(linker, new_device, person_id).	(true, true, true).

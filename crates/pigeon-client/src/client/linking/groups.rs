@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Linked devices in groups (ADR 0023). Each is a member of its own. A device
+//! Linked devices in groups of devices (ADR 0023). A group of linked people keeps
+//! their devices itself (ADR 0024). Here each is a member of its own. A device
 //! of the user's that is an admin brings in the others and makes them admins,
 //! once each, and every admin's app takes out devices that were removed. A
 //! contact's new device is never added on its own: an admin decides that.
@@ -59,7 +60,7 @@ impl Client {
             return Ok(());
         }
         let mut waiting = BTreeSet::new();
-        for group in self.groups()? {
+        for group in self.groups_of_devices()? {
             self.note_linked_leaves(&group, own.as_ref())?;
             let Some(step) = self.next_linked_step(&group, own.as_ref())? else {
                 continue;
@@ -100,6 +101,12 @@ impl Client {
         }
         self.linked_syncs.retain(|id, _| waiting.contains(id));
         Ok(())
+    }
+
+    pub(super) fn groups_of_devices(&self) -> Result<Vec<Group>, ClientError> {
+        let mut groups = self.groups()?;
+        groups.retain(|group| group.persons.is_empty());
+        Ok(groups)
     }
 
     /// Takes the steps that the locked keys stopped at the next look.
@@ -149,7 +156,7 @@ impl Client {
             added.iter().map(hex::encode).collect(),
             removed.iter().map(hex::encode).collect(),
         );
-        for group in self.groups()? {
+        for group in self.groups_of_devices()? {
             let inside: Vec<_> = removed
                 .iter()
                 .filter(|id| group.members.contains(id))
@@ -303,7 +310,11 @@ impl Client {
             return Ok(());
         };
         let others: Vec<_> = self.linked_with(&contact)?.iter().map(key).collect();
-        let members = self.group(group_id)?.members;
+        let group = self.group(group_id)?;
+        if !group.persons.is_empty() {
+            return Ok(());
+        }
+        let members = group.members;
         let inside: Vec<_> = others
             .into_iter()
             .filter(|id| members.contains(id))

@@ -82,13 +82,24 @@ impl Person {
         self.account.as_ref().is_some_and(AccountName::is_linked)
     }
 
+    pub(crate) fn linked(&self) -> Option<&LinkedDevices> {
+        match &self.devices {
+            Devices::One(_) => None,
+            Devices::Listed(person) => person.linked.as_ref(),
+        }
+    }
+
+    pub(crate) fn spoken(&self) -> &[SpokenDevices] {
+        match &self.devices {
+            Devices::One(_) => &[],
+            Devices::Listed(person) => &person.spoken,
+        }
+    }
+
     /// Which device linked `device`, or `None` for the first one and for a
     /// person whom a directory lists.
     pub fn linked_by(&self, device: &MemberId) -> Option<MemberId> {
-        match &self.devices {
-            Devices::One(_) => None,
-            Devices::Listed(person) => person.linked.as_ref()?.linked_by(device),
-        }
+        self.linked()?.linked_by(device)
     }
 
     pub fn account(&self) -> Option<&AccountName> {

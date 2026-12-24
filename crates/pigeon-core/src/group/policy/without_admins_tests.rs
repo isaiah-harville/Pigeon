@@ -2,15 +2,15 @@
 
 use super::persons_tests::*;
 use super::*;
-use crate::directory::GroupList;
+use crate::directory::DeviceEvidence;
 use crate::group::GroupAction;
 
 const ELSEWHERE: [u8; 32] = [9; 32];
 
-fn drop_admins(actor: u8, lists: Vec<GroupList>) -> GroupAction {
+fn drop_admins(actor: u8, evidence: Vec<DeviceEvidence>) -> GroupAction {
     GroupAction::DropLostAdmins {
         actor: root(actor),
-        lists,
+        evidence,
         coordination_id: ELSEWHERE,
     }
 }
@@ -36,7 +36,7 @@ fn promoted_ben() -> PigeonGroupPolicy {
     let six = GroupAction::AddPersons {
         actor: root(1),
         member_keys: keys(&[6]),
-        lists: Vec::new(),
+        evidence: Vec::new(),
     };
     after(&after(&whole_group(), &promote), &six)
 }
@@ -88,7 +88,7 @@ fn a_member_cannot_stay_in_the_mailbox_or_take_the_group_to_another_relay() {
     let lists = vec![list("ada", 2, &[(5, 2)])];
     let stays = GroupAction::DropLostAdmins {
         actor: root(3),
-        lists: lists.clone(),
+        evidence: lists.clone(),
         coordination_id: whole_group().coordination_id(),
     };
     assert_eq!(whole_group().apply(&stays), Err(PolicyError::Unauthorized));
@@ -176,7 +176,7 @@ fn without_an_admin_device_members_commit_requests_and_nothing_else() {
         GroupAction::AddPersons {
             actor,
             member_keys: keys(&[6]),
-            lists: Vec::new(),
+            evidence: Vec::new(),
         },
         drop_admins(3, vec![list("ada", 3, &[])]),
     ];

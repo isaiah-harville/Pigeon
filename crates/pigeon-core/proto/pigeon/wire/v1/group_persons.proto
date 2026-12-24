@@ -2,11 +2,15 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
+import "pigeon/wire/v1/linked_devices.proto";
 import "pigeon/wire/v1/person.proto";
 
-// Who is in a policy version 5 group (ADR 0018). Every person belongs to one
-// directory, or is one device with no account.
+// Who is in a policy version 5 group (ADR 0018) or a version 6 one (ADR 0024). In
+// version 5 every person belongs to one directory, or is one device with no
+// account. In version 6 every person is one of linked devices, also one who has
+// a single device.
 message GroupPersons {
+  // "linked-devices.pigeon" in version 6.
   string directory = 1;
   // A person id is 32 bytes for an account and a member id for a device.
   bytes owner_person_id = 2;
@@ -22,6 +26,28 @@ message GroupPerson {
   // The devices with a leaf, in ascending order. An account may have none for
   // a while: its only device was replaced and the next has not joined.
   repeated bytes device_ids = 3;
+  // Version 6 only, instead of the account.
+  GroupLinkedDevices linked_devices = 4;
+}
+
+// What the group knows of a person's linked devices. Every member computes it from
+// the signed statements that commits carried.
+message GroupLinkedDevices {
+  bytes first_member_id = 1;
+  // As in LinkedDevices, in the same order.
+  repeated GroupDeviceLink links = 2;
+  repeated RemovedDevice removed = 3;
+  // Removed devices that a statement here once counted as the person's, in
+  // ascending order. They can't come back as a person of their own.
+  repeated bytes former_ids = 4;
+  // Devices that joined the group before they were linked, in ascending order. Their
+  // leaves do not name the person; they moved to them by their own statement.
+  repeated bytes moved_ids = 5;
+}
+
+message GroupDeviceLink {
+  bytes member_id = 1;
+  bytes linked_by = 2;
 }
 
 // What the group last learned from the account's signed device list. Every
@@ -38,12 +64,16 @@ message GroupAccount {
   repeated DeviceRejection rejections = 8;
 }
 
+// Shows that a change of a person's devices is theirs.
 message GroupListEvidence {
-  // An encoded SignedDeviceList.
+  // Version 5: an encoded SignedDeviceList.
   bytes signed_list = 1;
   // As in GroupAccount. A member whose host pinned no such key cannot check
   // the list, and waits instead of refusing the commit.
   bytes signer_id = 2;
+  // Version 6, and then nothing else is set: an encoded SignedLinkedDevices,
+  // without contact cards.
+  bytes linked_devices = 3;
 }
 
 // A device says that a newer device of its person is not theirs. It holds in
@@ -82,9 +112,10 @@ message GroupDeviceNotAdded {
   bytes member_id = 3;
 }
 
-// Policy version 5 only: a member asks the admins to make a person's devices
-// follow a newer list, or to remove a device that is not theirs. An admin's
-// device checks the evidence and commits the change with it.
+// Policy versions 5 and 6: a member asks the admins to make a person's devices
+// follow newer evidence, or in version 5 to remove a device that is not theirs. An
+// admin's device checks the evidence and commits the change with it. In version 6 a
+// device also shows its person's devices this way to people who just joined.
 message GroupDeviceRequest {
   GroupListEvidence list = 1;
   // A listed device's GroupJoinMaterial, reserved for the asking member. Empty

@@ -12,8 +12,8 @@ use super::sending::queue;
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::client::transaction::PigeonClient;
-use crate::directory::{LinkedDevices, spoken_transcript};
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::directory::{LinkedDevices, SpokenDevices, spoken_transcript};
+use crate::identity::{IdentityPurpose, MemberId, SecureIdentity, Signature};
 use crate::storage::StateStore;
 use crate::wire::{MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, proto};
 
@@ -94,14 +94,28 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         linked: &LinkedDevices,
     ) -> Result<proto::SignedLinkedDevices, Error> {
-        let local = self.member_id()?;
-        let transcript = spoken_transcript(&local, &linked.digest());
-        let signature = self.identity.sign(IdentityPurpose::Root, &transcript)?;
+        let (local, signature) = self.sign_word(linked)?;
         Ok(proto::SignedLinkedDevices {
             devices: Some(linked.to_proto()),
             said_by: local.as_bytes().to_vec(),
             signature: signature.to_vec(),
         })
+    }
+
+    /// The same without contact cards, for a group.
+    pub(in crate::client::transaction) fn speak(
+        &self,
+        linked: &LinkedDevices,
+    ) -> Result<SpokenDevices, Error> {
+        let (local, signature) = self.sign_word(linked)?;
+        Ok(SpokenDevices::signed(linked, local, signature))
+    }
+
+    fn sign_word(&self, linked: &LinkedDevices) -> Result<(MemberId, Signature), Error> {
+        let local = self.member_id()?;
+        let transcript = spoken_transcript(&local, &linked.digest());
+        let signature = self.identity.sign(IdentityPurpose::Root, &transcript)?;
+        Ok((local, signature))
     }
 }
 

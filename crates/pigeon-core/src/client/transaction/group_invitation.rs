@@ -238,7 +238,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
                 admit_member(policy, actor, &material)?;
                 if policy.persons().is_some() {
-                    self.evidence_for(candidate, std::slice::from_ref(&material))?;
+                    let material = std::slice::from_ref(&material);
+                    self.evidence_for(candidate, policy.directory(), material)?;
                 }
                 Ok(material)
             });

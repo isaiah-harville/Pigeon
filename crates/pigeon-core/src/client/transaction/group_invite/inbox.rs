@@ -384,7 +384,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         policy.coordination_id(),
                         policy.relay_url(),
                     )?
-                    .in_directory(self.directory_of(&policy)),
+                    .in_directory(policy.directory()),
                 ),
             )
         };

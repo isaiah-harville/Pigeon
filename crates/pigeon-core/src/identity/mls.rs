@@ -31,6 +31,14 @@ pub(crate) const ORDER_START_EXTENSION_TYPE_ID: u16 = 0xf004;
 /// sections 7.2 and 11.1).
 pub(crate) const PERSONS_POLICY_EXTENSION_TYPE_ID: u16 = 0xf003;
 
+/// The policy of a group whose members are linked people (ADR 0024).
+pub(crate) const LINKED_POLICY_EXTENSION_TYPE_ID: u16 = 0xf005;
+pub(crate) const POLICY_EXTENSION_TYPE_IDS: [u16; 3] = [
+    POLICY_EXTENSION_TYPE_ID,
+    PERSONS_POLICY_EXTENSION_TYPE_ID,
+    LINKED_POLICY_EXTENSION_TYPE_ID,
+];
+
 /// Which groups a leaf is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LeafSupport {
@@ -39,14 +47,35 @@ pub(crate) enum LeafSupport {
     /// Groups of persons as well, in which this device says it belongs to the
     /// account with this person id, or to none.
     Persons(Option<[u8; 32]>),
+    /// Groups of linked people as well, in which this device says it is one of the
+    /// linked person's with this id, or on its own.
+    Linked(Option<[u8; 32]>),
 }
 
 impl LeafSupport {
     pub(crate) fn person(self) -> Option<[u8; 32]> {
         match self {
             Self::Devices => None,
-            Self::Persons(person) => person,
+            Self::Persons(person) | Self::Linked(person) => person,
         }
+    }
+
+    fn policy_extension(self) -> Option<u16> {
+        match self {
+            Self::Devices => None,
+            Self::Persons(_) => Some(PERSONS_POLICY_EXTENSION_TYPE_ID),
+            Self::Linked(_) => Some(LINKED_POLICY_EXTENSION_TYPE_ID),
+        }
+    }
+
+    /// Reads what a leaf that names `person` is for from its capabilities.
+    pub(super) fn of_leaf(extensions: &[ExtensionType], person: Option<[u8; 32]>) -> Self {
+        let kinds = [Self::Linked(person), Self::Persons(person)];
+        let is_named = |kind: &Self| {
+            kind.policy_extension()
+                .is_some_and(|id| extensions.contains(&ExtensionType::Unknown(id)))
+        };
+        kinds.into_iter().find(is_named).unwrap_or(Self::Devices)
     }
 }
 
@@ -54,9 +83,7 @@ impl LeafSupport {
 /// only, the policy and leaf binding extensions, and basic credentials.
 pub(crate) fn leaf_capabilities(support: LeafSupport) -> Capabilities {
     let mut extensions = pigeon_extension_types(POLICY_EXTENSION_TYPE_ID);
-    if support != LeafSupport::Devices {
-        extensions.push(ExtensionType::Unknown(PERSONS_POLICY_EXTENSION_TYPE_ID));
-    }
+    extensions.extend(support.policy_extension().map(ExtensionType::Unknown));
     Capabilities::builder()
         .ciphersuites(vec![CIPHERSUITE])
         .extensions(extensions)

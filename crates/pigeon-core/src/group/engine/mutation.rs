@@ -196,7 +196,7 @@ impl GroupEngine {
         )
     }
 
-    /// Like [`Self::merge_canonical_candidate`], for a version 5 group.
+    /// Like [`Self::merge_canonical_candidate`], for a version 5 or 6 group.
     ///
     /// `evidence` is what the candidate carries. When everything else holds but
     /// this client cannot check one of its lists, nothing is merged and the
@@ -309,12 +309,12 @@ impl GroupEngine {
             self.policy.authenticate_action(&candidate, &action)?
         } else {
             self.policy
-                .authenticate_candidate(&candidate, actor, &evidence.lists)?
+                .authenticate_candidate(&candidate, actor, &evidence.devices)?
         };
         validate_membership_proposals(&group, &self.policy, &candidate, &staged)?;
         if let Some(persons) = self.policy.persons() {
-            for list in &evidence.lists {
-                persons.check_trust(list)?;
+            for evidence in &evidence.devices {
+                persons.check_trust(evidence)?;
             }
         }
         group
