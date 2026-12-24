@@ -376,7 +376,7 @@ wheels = [
 
 [[package]]
 name = "pigeonwire"
-version = "0.25.1"
+version = "3.0.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

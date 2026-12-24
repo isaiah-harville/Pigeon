@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#     the facade, the generated bindings, LICENSE, README.md, and a
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -21,85 +20,16 @@ fi
   exit 1
 }
 
-version="$(tr -d '[:space:]' < "$package/VERSION")"
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "error: $package/VERSION must hold a semantic version such as 0.1.0, found '$version'." >&2
-  exit 1
-fi
-repository="${PIGEON_SDK_REPOSITORY:-https://github.com/isaiah-harville/Pigeon}"
-asset=PigeonClientSDKBindings.xcframework.zip
-url="$repository/releases/download/sdk-v$version/$asset"
-
 dist=target/sdk-dist
+asset="$dist/PigeonClientSDKBindings.xcframework.zip"
 rm -rf "$dist"
 mkdir -p "$dist"
 echo "==> Zipping $framework"
-ditto -c -k --sequesterRsrc --keepParent "$framework" "$dist/$asset"
-checksum="$(swift package compute-checksum "$dist/$asset")"
-echo "$checksum" >"$dist/$asset.sha256"
+ditto -c -k --sequesterRsrc --keepParent "$framework" "$asset"
+swift package compute-checksum "$asset" >"$asset.sha256"
+cp -R "$generated" "$dist/Generated"
 
-write_manifest() {
-  local binary_target="$1"
-  cat <<EOF
-// swift-tools-version: 6.2
-// SPDX-License-Identifier: MPL-2.0
-import PackageDescription
-
-let package = Package(
-  name: "PigeonClientSDK",
-  platforms: [
-    .iOS(.v26),
-    .macOS(.v26),
-  ],
-  products: [
-    .library(name: "PigeonClientSDK", targets: ["PigeonClientSDK"]),
-    .library(name: "PigeonCloudHistory", targets: ["PigeonCloudHistory"]),
-  ],
-  targets: [
-    $binary_target,
-    .target(
-      name: "PigeonClientSDK",
-      dependencies: ["PigeonClientSDKBindings"],
-      swiftSettings: [
-        .swiftLanguageMode(.v6)
-      ],
-      linkerSettings: [
-        .linkedLibrary("sqlite3")
-      ]
-    ),
-    .target(
-      name: "PigeonCloudHistory",
-      dependencies: ["PigeonClientSDK"],
-      swiftSettings: [
-        .swiftLanguageMode(.v6)
-      ]
-    ),
-  ]
-)
-EOF
-}
-
-echo "==> Assembling the PigeonClientSDK $version package"
-out="$dist/PigeonClientSDK"
-mkdir -p "$out/Sources"
-cp -R "$package/Sources/PigeonClientSDK" "$package/Sources/PigeonCloudHistory" "$out/Sources/"
-cp "$package/LICENSE" "$package/README.md" "$package/VERSION" "$out/"
-write_manifest ".binaryTarget(
-      name: \"PigeonClientSDKBindings\",
-      url: \"$url\",
-      checksum: \"$checksum\")" >"$out/Package.swift"
-
-echo "==> Building the package against the local zip"
-check="$(mktemp -d)"
-trap 'rm -rf "$check"' EXIT
-cp -R "$out/Sources" "$check/"
-cp "$dist/$asset" "$check/"
-write_manifest ".binaryTarget(name: \"PigeonClientSDKBindings\", path: \"$asset\")" \
-  >"$check/Package.swift"
-swift build --package-path "$check" --scratch-path "$check/.build"
-
-echo "==> PigeonClientSDK $version"
-echo "    asset:    $dist/$asset"
-echo "    checksum: $checksum"
-echo "    url:      $url"
-echo "    package:  $out"
+echo "==> PigeonClientSDK"
+echo "    asset:    $asset"
+echo "    checksum: $(<"$asset.sha256")"
+echo "    bindings: $dist/Generated"

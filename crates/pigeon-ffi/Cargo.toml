@@ -18,7 +18,7 @@ required-features = ["bindgen"]
 [dependencies]
 pigeon-core = { version = "=0.12.0", path = "../pigeon-core" }
 uniffi = "0.31"
-pigeon-client = { version = "=0.24.1", path = "../pigeon-client", default-features = false }
+pigeon-client = { path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }

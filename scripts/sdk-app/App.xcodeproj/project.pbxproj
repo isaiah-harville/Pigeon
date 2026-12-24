@@ -1,0 +1,113 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		AA0000000000000000000001 = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 2600; };
+			buildConfigurationList = AA0000000000000000000002;
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = AA0000000000000000000003;
+			packageReferences = (AA0000000000000000000004);
+			productRefGroup = AA0000000000000000000005;
+			targets = (AA0000000000000000000006);
+		};
+		AA0000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000007);
+			defaultConfigurationName = Release;
+		};
+		AA0000000000000000000003 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000008, AA0000000000000000000005);
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000004 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "PACKAGE_URL";
+			requirement = { kind = exactVersion; version = PACKAGE_VERSION; };
+		};
+		AA0000000000000000000005 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000009);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000006 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA000000000000000000000A;
+			buildPhases = (AA000000000000000000000B, AA000000000000000000000C);
+			fileSystemSynchronizedGroups = (AA0000000000000000000008);
+			name = App;
+			packageProductDependencies = (AA000000000000000000000D, AA000000000000000000000E);
+			productName = App;
+			productReference = AA0000000000000000000009;
+			productType = "com.apple.product-type.application";
+		};
+		AA0000000000000000000007 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = auto;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		AA0000000000000000000008 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000009 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = App.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AA000000000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA000000000000000000000F);
+			defaultConfigurationName = Release;
+		};
+		AA000000000000000000000B = {
+			isa = PBXSourcesBuildPhase;
+			files = ();
+		};
+		AA000000000000000000000C = {
+			isa = PBXFrameworksBuildPhase;
+			files = (AA0000000000000000000010, AA0000000000000000000011);
+		};
+		AA000000000000000000000D = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000004;
+			productName = PigeonClientSDK;
+		};
+		AA000000000000000000000E = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000004;
+			productName = PigeonCloudHistory;
+		};
+		AA000000000000000000000F = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				PRODUCT_BUNDLE_IDENTIFIER = example.pigeon.scratch;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		AA0000000000000000000010 = { isa = PBXBuildFile; productRef = AA000000000000000000000D; };
+		AA0000000000000000000011 = { isa = PBXBuildFile; productRef = AA000000000000000000000E; };
+	};
+	rootObject = AA0000000000000000000001;
+}

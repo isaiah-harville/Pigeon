@@ -22,9 +22,7 @@ component's manifest, and you change it in an ordinary reviewed pull request.
 | Messaging core | `crates/pigeon-core/Cargo.toml` |
 | Relay item framing | `crates/pigeon-mesh/Cargo.toml` |
 | Terminal client | `crates/pigeon-cli/Cargo.toml` |
-| Client library | `crates/pigeon-client/Cargo.toml` |
-| Swift messaging SDK | `sdks/swift/VERSION` |
-| Python messaging SDK | `sdks/python/pyproject.toml` |
+| Embedding SDK: Rust, Swift, and Python | `crates/pigeon-client/Cargo.toml` and `sdks/python/pyproject.toml`, always equal |
 
 All versions use semantic versioning. The release-version workflow
 (`.github/workflows/release-versions.yml`) fails a pull request that changes
@@ -37,10 +35,9 @@ bumping its version:
 - `pigeon-core`, including its wire schemas in `crates/pigeon-core/proto/`
 - `pigeon-mesh`
 - `pigeon-relay`
-- `pigeon-client`
 - `pigeon-cli`
-- `PigeonClientSDK` and `pigeonwire`, including the `pigeon-client` and
-  `pigeon-ffi` code they wrap
+- the embedding SDK, including the `pigeon-client` and `pigeon-ffi` code it wraps,
+  if the version on `main` is already released
 
 It checks that the version changed, not by how much; the policy below says
 which part to bump. A change to documentation only needs no bump.
@@ -74,7 +71,8 @@ cargo package -p pigeon-mesh -p pigeon-core -p pigeon-client --locked
 the crate, so its package carries them. None of the three is published yet.
 Publication stays manual until maintainers configure a crates.io trusted
 publisher and approve the first release. Until then, embedders depend on
-`pigeon-client` from Git, pinned to a commit.
+`pigeon-client` from Git, pinned to a commit. `pigeon-mesh` and `pigeon-core` keep
+versions of their own.
 
 `pigeon-ffi` is an internal bridge for the Apple build, not a component with
 its own releases. Cargo requires a version in its manifest, but Pigeon does not
@@ -85,25 +83,31 @@ tag or check that version. You install `pigeon-cli` from source with
 
 ## Embedding SDK
 
-The embedding SDK is three products under one policy: the `pigeon-client`
-crate, the `PigeonClientSDK` Swift package, and the `pigeonwire` Python
-package. Each has its own version, in `crates/pigeon-client/Cargo.toml`,
-`sdks/swift/VERSION`, and `sdks/python/pyproject.toml`. The embedding
-guide is [Embed Pigeon in your app](pigeon-client/index.md).
+The embedding SDK is three products: the `pigeon-client` crate, the
+`PigeonClientSDK` Swift package, and the `pigeonwire` Python package. They share
+one version and one Git tag, `v<version>`. The embedding guide is
+[Embed Pigeon in your app](pigeon-client/index.md).
 
-Both stay below 1.0 while the API settles:
+Swift Package Manager reads every tag of the form `1.2.3` or `v1.2.3` in the
+repository as a version of the package. The app used `v1.0.0` to `v2.4.0`, so the SDK
+starts at 3.0.0. **Tag an app release `ios-v<version>`**, which Swift Package Manager
+ignores. The app keeps its own version, because an app update and a breaking API change
+are different things. `scripts/check.sh` fails when the SDK versions differ, or are not
+above 2.4.0. Use plain numbers only: SemVer and PyPI write a beta differently.
 
-- Bump the minor version (0.1.x to 0.2.0) for a breaking change to the public
-  API. Breaking changes include a removed or renamed item, a changed
-  signature, a new required argument, a new variant in a public enum that
-  callers match on (such as `EventBody`), and a changed meaning of an event or
-  error.
-- Bump the patch version (0.1.1 to 0.1.2) for any other change to what ships,
-  such as a fix, a new function, or a dependency update.
-- Bump the minor version when the client stops speaking a relay protocol
-  version, because the embedder must then upgrade its relays too.
-- Bump `PigeonClientSDK` and `pigeonwire` whenever the `pigeon-client` version
-  they wrap changes, by at least the same kind of bump.
+Raise the version once per release, by the largest change since the last one:
+
+- The major version for a breaking change to the public API. Breaking changes
+  include a removed or renamed item, a changed signature, a new required
+  argument, a new variant in a public enum that callers match on (such as
+  `EventBody`), and a changed meaning of an event or error. Also raise it when
+  the client stops speaking a relay protocol version, because the embedder must
+  then upgrade its relays too.
+- The minor version for a new function or another compatible addition.
+- The patch version for a fix or a dependency update.
+
+Set the version in both files, then run `cargo metadata --format-version 1` and
+`uv lock --directory sdks/python` to update the lockfiles.
 
 Each release states the relay protocols that the client speaks. Today the
 client speaks relay mailbox protocols 5 and 6, which also carry invite
@@ -114,35 +118,86 @@ and live delivery only where the relay chose 6 or 10. Its relay TLS offers only
 `pigeon_client::group_relay::wire`, and blob protocol 1 is
 `pigeon_client::attachment::wire::PROTOCOL_VERSION`.
 
-### Packaging the Swift SDK
+### Release the Swift SDK
 
-The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
-maintainer starts it. It runs the end-to-end suite, builds the SDK with
-`crates/pigeon-ffi/build-xcframework.sh`, and runs the Swift SDK suite against a
-live relay. The script builds with the workspace's `sdk` Cargo profile, which
-optimizes for size, so the zip holds the size-tuned libraries.
-`scripts/measure-sdk-size.sh` measures how much the SDK adds to an app. Then
-`scripts/package-sdk.sh` writes these files to `target/sdk-dist/`:
+`Package.swift` at the root is the package's only manifest, and
+`sdks/swift/Package.swift` is a link to it. On `main` it uses the XCFramework that
+`crates/pigeon-ffi/build-xcframework.sh` builds in `sdks/swift/`. A release needs three
+things that `main` does not hold: the generated Swift bindings, the zip's URL, and its
+checksum. They go into one commit on top of `main`, and only that commit gets the tag.
+[Element's Matrix SDK](https://github.com/matrix-org/matrix-rust-components-swift) and
+[Automerge](https://github.com/automerge/automerge-swift/blob/main/notes/release-process.md)
+release the same way: build once, commit the checksum of that zip, then tag.
 
-- `PigeonClientSDKBindings.xcframework.zip`, the release asset.
-- `PigeonClientSDKBindings.xcframework.zip.sha256`, its SwiftPM checksum.
-- `PigeonClientSDK/`, the Swift package that apps add. Its `Package.swift`
-  downloads the zip from the GitHub release `sdk-v<version>` and checks the
-  checksum.
+You need write access to the repository, and a Mac with Xcode for step 3.
 
-Before it finishes, the script builds a copy of that package against the local
-zip. The workflow uploads `target/sdk-dist/` as a workflow artifact. With
-`attach` set, a separate job, the only one with write access to the repository,
-uploads the zip and the checksum from that artifact to the release
-`sdk-v<version>`, which must already exist. The workflow never creates a tag or
-a release, and it never replaces an asset that is already there.
+1. On `main`, check that the SDK version is the one to release and that
+   [CHANGELOG.md](https://github.com/isaiah-harville/Pigeon/blob/main/CHANGELOG.md)
+   describes it.
+   Check that both [repository settings](#release-settings) are on.
+2. Start the `SDK release` workflow, and wait until it passes:
 
-To package locally on a Mac, run:
+   ```sh
+   gh workflow run sdk.yml --ref main -f draft=true
+   ```
+
+3. Check the draft on your Mac, with the version in place of `3.0.0`:
+
+   ```sh
+   scripts/test-sdk-package.sh 3.0.0
+   ```
+
+4. Read the draft on GitHub, then publish it. Do it right after step 3. GitHub creates the tag `v3.0.0` when
+   you do. This step can't be undone: the version can never be used again.
+
+   ```sh
+   gh release edit v3.0.0 --draft=false
+   ```
+
+5. Run `scripts/test-sdk-package.sh 3.0.0` again. It now downloads the package from
+   GitHub, as an app does.
+6. Delete the branch `release/v3.0.0`. The tag keeps the commit.
+
+The workflow (`.github/workflows/sdk.yml`) runs the end-to-end suite, builds the SDK
+without a cache, runs the Swift suite against a live relay, zips the XCFramework, and
+builds an app with the package. Its last job, `draft`, is the only one that can write to
+the repository. It attests the zip, pushes the release commit to `release/v<version>` and attaches the
+zip and its checksum to a draft release. It refuses a version whose tag or branch exists,
+and it never publishes. Without `draft`, the workflow only builds and tests. No pull request
+starts it.
+
+`scripts/test-sdk-package.sh` with a version checks two things before it builds an app.
+It makes the release commit again from its parent on `main` and the attached zip, and fails if
+the two differ. So the tag can hold nothing but reviewed code, the bindings that
+`sdks/swift/PigeonClientSDKBindings.sha256` names on `main`, and the checksum. It also checks
+the [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+that this workflow built the zip from that parent. You can't check the compiled code by
+building it again: the libraries contain the build machine's paths, and zipping the same files
+twice gives two checksums.
+
+#### Release settings
+
+Two repository settings protect what apps download:
+
+- [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
+  are on. Nobody can move the tag or replace the zip after step 4. Keep them on.
+- Swift Package Manager reads tags, not releases, and it also takes a tag without the `v`. So
+  anyone who can push a tag can publish a version without a release. Before the first
+  release, add a tag ruleset under **Settings > Rules** for `v*` and `[0-9]*` that
+  restricts creating, updating, and deleting tags, with only maintainers on the bypass list.
+
+To try the packaging without GitHub, commit your work and run:
 
 ```sh
 bash crates/pigeon-ffi/build-xcframework.sh
 scripts/package-sdk.sh
+scripts/test-sdk-package.sh
 ```
+
+The last command commits and tags in a scratch clone, never in your checkout. Swift Package
+Manager downloads only over HTTPS, so the script puts the zip in a scratch download
+cache under its release URL. Swift Package Manager still checks the checksum.
+`scripts/measure-sdk-size.sh` measures how much the SDK adds to an app.
 
 ### Building the Python SDK
 

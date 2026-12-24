@@ -106,8 +106,9 @@ changelog has the details.
   resistance with padding and cover traffic, key zeroization, constant-time
   compares, and what Pigeon logs. See [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 - **UI polish** for chats and contacts.
-- **Publishing the SDK.** `scripts/package-sdk.sh` builds the package, but
-  nothing is published yet.
+- **Publishing the SDK.** The Swift package has a release process
+  ([how](RELEASING.md#release-the-swift-sdk)). The Rust crate is not on crates.io, and the Python
+  package is not on PyPI.
 
 ## Next
 

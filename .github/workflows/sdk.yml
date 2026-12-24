@@ -1,12 +1,15 @@
-name: SDK package
+name: SDK release
 
 on:
   workflow_dispatch:
     inputs:
-      attach:
-        description: "Attach the XCFramework zip and checksum to the existing release sdk-v<sdks/swift/VERSION>"
+      draft:
+        description: "Create a draft release from main for a maintainer to publish"
         type: boolean
         default: false
+
+concurrency:
+  group: sdk-release
 
 permissions:
   contents: read
@@ -18,21 +21,22 @@ jobs:
   package:
     name: Package the Swift SDK
     needs: e2e
+    if: ${{ !inputs.draft || github.ref == 'refs/heads/main' }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-
       - name: Install protobuf tooling
         run: brew install protobuf swift-protobuf
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
+        with:
+          enable-cache: false
 
       - name: Build the SDK with the size-tuned sdk profile
         run: bash crates/pigeon-ffi/build-xcframework.sh
@@ -43,36 +47,44 @@ jobs:
       - name: Package
         run: scripts/package-sdk.sh
 
+      - name: Build an app that adds the package by URL
+        run: scripts/test-sdk-package.sh
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: PigeonClientSDK
           path: target/sdk-dist/
           if-no-files-found: error
 
-  attach:
-    name: Attach to the release
-    if: inputs.attach
+  draft:
+    name: Draft the release
+    if: inputs.draft
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: PigeonClientSDK
-          path: target/sdk-dist
+          path: ${{ runner.temp }}/sdk-dist
 
-      - name: Upload the zip and checksum
+      - name: Attest that this run built the zip
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d  # v4.2.1
+        with:
+          subject-path: ${{ runner.temp }}/sdk-dist/PigeonClientSDKBindings.xcframework.zip
+
+      - name: Commit the checksum and draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="sdk-v$(tr -d '[:space:]' < sdks/swift/VERSION)"
-          gh release view "$tag" >/dev/null || {
-            echo "error: no GitHub release $tag. Create it, then run this workflow again." >&2
-            exit 1
-          }
-          gh release upload "$tag" \
-            target/sdk-dist/PigeonClientSDKBindings.xcframework.zip \
-            target/sdk-dist/PigeonClientSDKBindings.xcframework.zip.sha256
+          SDK_DIST: ${{ runner.temp }}/sdk-dist
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: scripts/draft-sdk-release.sh "$SDK_DIST"

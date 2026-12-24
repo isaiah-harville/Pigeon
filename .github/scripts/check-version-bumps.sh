@@ -95,16 +95,19 @@ require_bump "pigeon-relay" crates/pigeon-relay/Cargo.toml \
   "crates/pigeon-relay/src/*" "crates/pigeon-relay/tests/*" "crates/pigeon-relay/build.rs" \
   "crates/pigeon-relay/Dockerfile" "crates/pigeon-relay/Cargo.toml"
 
-require_bump "pigeon-client" crates/pigeon-client/Cargo.toml \
-  "crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml"
-
 require_bump "pigeon-cli" crates/pigeon-cli/Cargo.toml "crates/pigeon-cli/src/*"
 
-require_bump "PigeonClientSDK" sdks/swift/VERSION \
-  "sdks/swift/Sources/*" "sdks/swift/Package.swift" "${sdk_paths[@]}"
+sdk_version_unreleased() {
+  local version
+  version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' crates/pigeon-client/Cargo.toml | head -n 1)"
+  ! git show-ref --verify --quiet "refs/tags/v$version"
+}
 
-require_bump "pigeonwire" sdks/python/pyproject.toml \
-  "sdks/python/src/*" "sdks/python/pyproject.toml" "${sdk_paths[@]}"
+if [[ -z "$only" ]] && ! sdk_version_unreleased; then
+  require_bump "SDK" crates/pigeon-client/Cargo.toml \
+    "Package.swift" "sdks/swift/Sources/*" "sdks/python/src/*" "sdks/python/pyproject.toml" \
+    "${sdk_paths[@]}"
+fi
 
 if ((checked == 0)); then
   echo "error: unknown component '$only'" >&2

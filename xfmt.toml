@@ -216,8 +216,23 @@ git ls-files -z --cached --others --exclude-standard -- '*.yml' '*.yaml' |
 
 [[check]]
 name = "versions"
-paths = ["VERSION", "/crates/*/Cargo.toml", "/apps/ios/Pigeon.xcodeproj/project.pbxproj"]
+paths = [
+  "VERSION",
+  "/crates/*/Cargo.toml",
+  "/sdks/python/pyproject.toml",
+  "/apps/ios/Pigeon.xcodeproj/project.pbxproj",
+]
 run = ".github/scripts/check-versions.sh"
+
+[[check]]
+name = "one-swift-manifest"
+message = "Keep sdks/swift/Package.swift a link to the root Package.swift, and leave the zip's URL and checksum out of it. scripts/commit-sdk-release.sh writes those into the release commit (docs/RELEASING.md)."
+paths = ["Package.swift"]
+run = """
+[ "$(readlink sdks/swift/Package.swift)" = ../../Package.swift ] &&
+  grep -q 'path: sdk + "PigeonClientSDKBindings.xcframework"' Package.swift &&
+  ! grep -nE 'checksum:|url:' Package.swift
+"""
 
 [[check]]
 name = "generated-artifacts"

@@ -25,8 +25,9 @@ link previews, blocking, and relays.
 - **Embedding SDK** (`crates/pigeon-client/`, `sdks/swift/`,
   `sdks/python/`): 1:1 chats, groups, invite links, attachments, edits,
   deletes, read receipts, and typing over relays, for a Rust, Swift, or Python
-  app. The Swift and Python SDKs do not send attachments yet. None of them is
-  published yet. See
+  app. Add the Swift package to an iPhone, iPad, or Mac app by this repository's URL,
+  from version 3.0.0 on ([how](crates/pigeon-client/docs/swift.md#add-the-package), also before
+  3.0.0 is out). The Rust and Python packages are not published yet. See
   [Embed Pigeon in your app](docs/pigeon-client/index.md).
 
 ## Project sites
