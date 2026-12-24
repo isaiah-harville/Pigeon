@@ -104,7 +104,8 @@ extension SessionEngineTests {
 
     alice.state.groups[0].persons = [
       GroupPerson(
-        personId: "alice", account: nil, devices: devices, missing: [], isOwner: true,
+        personId: Self.person.hexEncoded, account: nil, devices: devices, missing: [],
+        isOwner: true,
         isAdmin: true, isConfirmed: true)
     ]
     alice.manager.absorbEngineEvents()

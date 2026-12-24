@@ -53,7 +53,7 @@ extension SessionManager {
     let ids = Set(devices.map(\.id))
     return groups.filter { group in
       ids.contains(group.owner) && group.members.contains(group.owner) && !group.dissolved
-        && !group.ownersDevices.contains(myID) && !isUpgraded(group)
+        && !group.isOwned(by: myID) && !isUpgraded(group)
     }
   }
 

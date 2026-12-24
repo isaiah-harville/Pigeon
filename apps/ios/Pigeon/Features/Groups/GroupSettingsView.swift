@@ -17,7 +17,7 @@ struct GroupSettingsView: View {
   @State private var recoveryInProgress = false
   @State private var relayChangeInProgress = false
   @State private var recoveryStatusMessage: String?
-  @State private var memberToBlock: Data?
+  @State private var memberToBlock: GroupMember?
 
   private enum DestructiveAction: String, Identifiable {
     case leave
@@ -99,7 +99,9 @@ extension GroupSettingsView {
         recoveryControls(group)
         MuteSettingsSection(conversation: .group(group.groupID))
         ReadReceiptsSection(conversation: .group(group.groupID))
-        membersSection(group)
+        GroupMembersSection(
+          group: group, onAdd: { showAddMember = true }, onChange: apply,
+          memberToBlock: $memberToBlock)
         GroupInviteSettingsSection(groupID: groupID, group: group)
         securitySection
         destructiveSection(group)
@@ -141,7 +143,7 @@ extension GroupSettingsView {
         Avatar(mark: .group, seed: group.groupID, size: 64)
         VStack(alignment: .leading, spacing: 3) {
           Text(group.name).font(.title3.weight(.semibold))
-          Text("\(session.peopleCount(group.members)) members · MLS epoch \(group.epoch)")
+          Text("\(session.peopleCount(in: group)) members · MLS epoch \(group.epoch)")
             .font(.footnote).foregroundStyle(.secondary)
           if !group.pendingInvitees.isEmpty {
             Text("Adding \(group.pendingInvitees.count) more…")
@@ -190,21 +192,6 @@ extension GroupSettingsView {
     .disabled(relayChangeInProgress)
   }
 
-  private func membersSection(_ group: ChatGroup) -> some View {
-    Section("Members") {
-      if isAdmin(group), group.members.count < SessionManager.maximumGroupMembers {
-        Button {
-          showAddMember = true
-        } label: {
-          Label("Add Member", systemImage: "person.badge.plus")
-        }
-      }
-      ForEach(group.members, id: \.self) { identity in
-        memberRow(identity, group: group)
-      }
-    }
-  }
-
   private var securitySection: some View {
     Section("Security") {
       Label("End-to-end encrypted with MLS", systemImage: "lock.shield.fill")
@@ -228,7 +215,9 @@ extension GroupSettingsView {
       Section {
         Button("Dissolve Group", role: .destructive) { confirmation = .dissolve }
       }
-    } else if group.members.contains(session.myID), group.members.count > 3 {
+    } else if group.members.contains(session.myID),
+      group.roster.count > session.smallestGroup(group)
+    {
       Section {
         if group.isLeaving {
           HStack {
@@ -251,68 +240,20 @@ extension GroupSettingsView {
     }
   }
 
-  @ViewBuilder
-  private func memberRow(_ identity: Data, group: ChatGroup) -> some View {
-    let owner = identity == group.owner
-    let admin = group.admins.contains(identity)
-    HStack(spacing: 12) {
-      Avatar(mark: .initials(session.groupMemberName(identity)), seed: identity, size: 40)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(session.groupMemberName(identity))
-        if owner {
-          Text("Owner").font(.caption).foregroundStyle(.secondary)
-        } else if admin {
-          Text("Admin").font(.caption).foregroundStyle(.secondary)
-        }
-        if let device = session.deviceName(of: identity) {
-          Text(device).font(.caption).foregroundStyle(.secondary)
-        }
-        GroupMemberBlockedCaption(member: identity)
-      }
-      Spacer()
-      if !session.isMine(identity) {
-        memberMenu(identity, admin: admin, group: group)
-      }
-    }
-  }
-
-  private func memberMenu(_ identity: Data, admin: Bool, group: ChatGroup) -> some View {
-    Menu {
-      if canManage(identity, in: group) {
-        if admin {
-          Button("Remove as Admin") { apply(.demote(identity)) }
-        } else {
-          Button("Make Admin") { apply(.promote(identity)) }
-        }
-        if group.members.count > 3 {
-          Button("Remove from Group", role: .destructive) {
-            apply(.remove(identity))
-          }
-        }
-      }
-      GroupMemberBlockButton(member: identity) { memberToBlock = identity }
-    } label: {
-      Image(systemName: "ellipsis.circle")
-    }
-    .accessibilityLabel("Actions for \(session.groupMemberName(identity))")
-  }
-
   private var leaveWarning: String {
     let others = session.otherOwnDevices.filter { group?.members.contains($0.id) == true }
     let warning = "You will lose access to messages sent after you leave."
-    return others.isEmpty
-      ? warning : warning + " Your other devices stay in the group until you leave on each one."
+    guard !others.isEmpty else { return warning }
+    return warning
+      + (group?.holdsPeople == true
+        ? " All your devices leave the group."
+        : " Your other devices stay in the group until you leave on each one.")
   }
 
-  private func isOwner(_ group: ChatGroup) -> Bool { group.owner == session.myID }
+  private func isOwner(_ group: ChatGroup) -> Bool { group.isOwned(by: session.myID) }
 
   private func isAdmin(_ grp: ChatGroup) -> Bool {
     grp.admins.contains(session.myID)
-  }
-
-  private func canManage(_ identity: Data, in group: ChatGroup) -> Bool {
-    isAdmin(group) && identity != session.myID
-      && identity != group.owner && !group.dissolved
   }
 
   private var confirmationBinding: Binding<Bool> {

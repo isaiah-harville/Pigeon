@@ -217,9 +217,19 @@ extension ChatGroup {
       groupID: groupID, name: group.name, relayURL: group.relayUrl, owner: owner,
       admins: group.admins.compactMap(Data.init(hexEncoded:)),
       members: group.members.compactMap(Data.init(hexEncoded:)),
-      ownersDevices: group.persons.first(where: \.isOwner)?.devices
-        .compactMap(Data.init(hexEncoded:)) ?? [],
+      people: group.persons.compactMap(GroupMember.init),
       pendingInvitees: group.pendingInvitees.compactMap(Data.init(hexEncoded:)),
       epoch: group.epoch, dissolved: group.dissolved, isLeaving: group.leaving)
+  }
+}
+
+extension GroupMember {
+  init?(_ person: GroupPerson) {
+    guard let id = Data(hexEncoded: person.personId) else { return nil }
+    self.init(
+      id: id, devices: person.devices.compactMap(Data.init(hexEncoded:)),
+      expectedDevices: person.missing.count,
+      role: person.isOwner ? .owner : person.isAdmin ? .admin : .member,
+      isConfirmed: person.isConfirmed)
   }
 }
