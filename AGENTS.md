@@ -452,7 +452,7 @@ tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link,
 a stopped client receives through the spool exactly once, and a person with two devices
 chats 1:1 and in a group while a device is added and one is dropped. A new device
-gets old messages once it is approved, or with the user's recovery key.
+gets old messages once it is approved, or with the user's recovery key. A group of devices is upgraded.
 `scripts/e2e.sh --python` builds the Python wheel (or takes
 `$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart and the same scenarios of several devices included, against
 that relay.

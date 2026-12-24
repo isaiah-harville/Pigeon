@@ -186,9 +186,15 @@ are online. `Unlinked` names what the client cannot do:
 - **`notTold`** has the contacts whose app has not shown that it understands linked
   devices. Such an app goes on writing to the removed device if that is the one it knows.
   Tell the user to contact them another way.
-- **`stillInGroups`** has the [groups of devices](#groups) that the removed device stays in for
-  now. If it owns the group, nobody can take it out, and it reads new messages there. Offer to
-  make a new group. In the others, an admin's app removes it.
+- **`stillInGroups`** has the [groups](#groups) that the removed device stays in and reads for
+  now. If it owns a group of devices, nobody can take it out. Offer to
+  [upgrade the group](#upgrade-an-older-group) if `groupUpgrade` says `ready`, and to make a new
+  group if it does not. In the others, tell the user to ask an admin to remove it. The app of an
+  admin who turned linked devices on does that by itself. A group that holds people is in this list
+  if the user is no admin of it, or if the device never ran there after it was linked.
+
+The client knows only the groups that the device in the user's hand is in. If the lost device was in
+others, the user asks an admin there.
 
 | What happened | What to do |
 | --- | --- |
@@ -224,6 +230,8 @@ of the group then lists who is in it, and each person's devices follow by themse
   with the same role.
 - `GroupDeviceChanged` tells everyone. Show it.
 - Leaving, or removing someone, takes out all of the person's devices.
+- **Someone whose app is older, or did not turn this on, can't be added later.** `addGroupMember`
+  returns, and then `GroupInviteeNotAdded` says why. Offer to make a new group with them.
 - `isConfirmed` is false for a person until one of their devices has shown the group that the
   others are theirs. Show their devices as unconfirmed until then.
 
@@ -241,6 +249,42 @@ whose app is older or did not turn this on.
   are the owner's.
 - If a user is in a group but no admin, their new device waits until an admin adds it.
 - **Leaving takes out one device only.** Leave on each device.
+
+### Upgrade an older group
+
+The owner can replace a group of devices with a new one that holds people. Offer it where
+`groupUpgrade` says `ready`, and ask first:
+
+> **Upgrade "Birds"?**
+> A new group with the same name and people takes its place, and everyone's devices work in it.
+> Old messages stay in this one, and nobody can write here afterwards.
+> [Upgrade] [Cancel]
+
+Then call `upgradeGroup`. The rest happens by itself once every member's app reads linked
+devices and has answered, however long that takes. `cancelGroupUpgrade` stops it until then.
+
+- **It never leaves an older app behind.** `waitingFor` names the members it waits for. Until they
+  update, or the owner removes them, everyone goes on in the group they have.
+- **Every member's app must show it.** No event announces it, so read `groupUpgrade` each time you
+  have read the events, and show a line in both chats:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveLinkingTests.swift:upgrade"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_linking.py:upgrade"
+```
+
+- **It is a new group with a new id**, and raises `GroupCreated`. Link the two chats with
+  `otherGroup`, and keep the old one readable. Sending there fails.
+- Admins stay admins. Invite links stop, so the owner makes new ones. If your app marks a whole
+  group as verified, start over in the new one.
+- **If the device that owned the group is lost**, remove it, then upgrade the group on another of the
+  owner's devices that is in it. The lost one is left behind. If the owner has no other
+  device there, nobody can upgrade the group. Offer to make a new one with the same people.
+- A thief who has one of the owner's devices can do this too, and take along the members who have not
+  heard that it was removed. So show who was left out: `onlyHere`.
 
 A file or a message in a group shows the device that sent it. File it under the person by
 the contact's `conversationId`.

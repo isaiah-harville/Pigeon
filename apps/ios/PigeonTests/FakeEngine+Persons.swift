@@ -109,4 +109,7 @@ nonisolated extension FakeEngine {
         notTold: state.contactsNotReadingLinks)
     }
   }
+  func groupUpgrade(groupId _: String) throws -> GroupUpgrade { throw noLinking }
+  func upgradeGroup(groupId _: String) async throws { throw noLinking }
+  func cancelGroupUpgrade(groupId _: String) throws { throw noLinking }
 }

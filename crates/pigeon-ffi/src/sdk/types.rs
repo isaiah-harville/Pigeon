@@ -134,20 +134,21 @@ pub struct Group {
 pub struct GroupPerson {
     /// Their conversation id, the same for all of their devices.
     pub person_id: String,
-    /// Absent for someone with no account, who is one device.
+    /// Absent for someone with no account of a directory: one device, or several
+    /// linked ones.
     pub account: Option<DirectoryAccount>,
     /// The devices of theirs in the group, by member id. Empty for a while
     /// when their only device was replaced.
     pub devices: Vec<String>,
-    /// Devices on their list that are not in the group yet. The client adds
-    /// them when they answer.
+    /// Devices on their list, or linked to theirs, that are not in the group
+    /// yet. The client adds them when they answer.
     pub missing: Vec<String>,
     pub is_owner: bool,
     /// Every device of an admin is one.
     pub is_admin: bool,
-    /// The device list held for them names every device they have here. Until
-    /// then only an admin says that these devices are theirs, and events name
-    /// no person for them.
+    /// The device list held for them names every device they have here, or one of
+    /// their linked devices said so. Until then only an admin says that these
+    /// devices are theirs, and events name no person for them.
     pub is_confirmed: bool,
 }
 

@@ -68,9 +68,13 @@ pub struct LinkedDevice {
 pub struct Unlinked {
     /// The devices that were removed, the one asked for included.
     pub devices: Vec<String>,
-    /// Groups that one of them stays in because no device of the user's can
-    /// take it out. If it owns the group, nobody can, so suggest a new group.
-    /// Otherwise another admin's app takes it out once it hears.
+    /// Groups that one of them stays in and reads for now, because no device of
+    /// the user's can take it out. If it owns a group of devices, nobody can. Offer
+    /// `upgrade_group`, which leaves it behind, if `group_upgrade` is `Ready`, and
+    /// a new group if it is not. In any other group an admin can. The app of an
+    /// admin who reads linked devices does it by itself once it hears, so tell the
+    /// user to ask the others. A group of linked people is here if this user is no
+    /// admin of it, or if the device is still a person of its own there.
     pub still_in_groups: Vec<String>,
     /// Contacts, by member id, whose app never said that it reads linked
     /// devices, because it is older or has not written since. It may go on

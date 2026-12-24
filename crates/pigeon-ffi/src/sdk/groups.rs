@@ -192,7 +192,7 @@ impl MessagingClient {
 
 /// Reads the relay coordinator's key on a thread of its own, so a host can
 /// create a group whether or not the client is started.
-async fn coordinator_key(
+pub(super) async fn coordinator_key(
     relay_url: String,
     tls: Arc<ClientConfig>,
 ) -> Result<SigningPublicKey, MessagingError> {
