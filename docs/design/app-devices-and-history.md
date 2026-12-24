@@ -268,6 +268,9 @@ a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes
   calls `rotateHistoryKey`, and sends iCloud nothing until that worked. With iCloud history on,
   it tells the user to remove the device from their Apple Account as well.
 - **In a chat**, a line says when a contact adds or removes a device.
+- **In a group that holds people**, the member list shows each person once, with their devices
+  below. What an admin does there reaches the whole person. "Not confirmed" marks devices that
+  only an admin has said are one person's, until one of them says so too.
 
 A chat with a contact who has several devices is one chat. It has the member id of their
 device as its name until they link a second one, and the person id after that.

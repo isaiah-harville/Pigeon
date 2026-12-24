@@ -22,7 +22,7 @@ extension SessionManager {
   /// Gives a group's relay its new address. The relay must be the same one:
   /// it signs the group's changes.
   func changeGroupRelay(_ group: ChatGroup, to relayURL: URL) async throws {
-    guard !group.dissolved, group.owner == myID else { throw GroupRecoveryError.unauthorized }
+    guard !group.dissolved, group.isOwned(by: myID) else { throw GroupRecoveryError.unauthorized }
     try await moveGroup(to: relayURL) { engine, relay in
       do {
         try await engine.moveGroup(groupId: group.groupID.hexEncoded, relayUrl: relay)

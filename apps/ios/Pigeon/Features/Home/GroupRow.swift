@@ -40,7 +40,7 @@ struct GroupRow: View {
   }
 
   private var preview: String {
-    guard let latest else { return "MLS encrypted · \(group.members.count) members" }
+    guard let latest else { return "MLS encrypted · \(session.peopleCount(in: group)) members" }
     switch latest.content {
     case .message(let text, _):
       return (latest.mine ? "You: " : "")
