@@ -45,7 +45,13 @@ extension CloudHistory {
     Pigeon encrypts your messages on this phone and keeps a copy in your iCloud. Your other \
     devices with the same Apple Account can read them. Apple can't, and neither can we. \
     Anyone who can use one of those devices can.
+
+    \(sharedAccount)
     """
+
+  static let sharedAccount =
+    "People who share one Apple Account would share one history, and could read each other's "
+    + "messages."
 
   /// What the next sync copies, before the user agrees to it.
   static func sizeWarning(files: HistoryFileSize, freeBytes: UInt64?) -> String {
