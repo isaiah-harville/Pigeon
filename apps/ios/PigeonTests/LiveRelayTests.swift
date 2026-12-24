@@ -347,9 +347,8 @@ extension LiveRelayTests {
   /// Takes one session on or off its relays. The setting is shared by every
   /// session in the test.
   func setOnline(_ isOnline: Bool, _ manager: SessionManager) async {
-    manager.connections?.want(
-      EngineConnections.Wanted(
-        isOn: isOnline, relays: AppState.usable(manager.relayURLs)))
+    manager.connections?.want(EngineConnections.Wanted(
+      isOn: isOnline, relays: AppState.usable(manager.relayURLs)))
     await manager.connections?.settle()
   }
 

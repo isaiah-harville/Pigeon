@@ -77,15 +77,12 @@ final class CleanSlateTests: XCTestCase {
     _ = try persistence.attach(store)
     XCTAssertTrue(store.save(PersistedState(myName: "Before")))
     XCTAssertTrue(crypto.save(["olm": "account"]))
-    XCTAssertTrue(
-      transaction.save(
-        PersistedStateTransaction(bulk: PersistedState())))
-    XCTAssertTrue(
-      core.save(
-        PersistedCoreCheckpoint(
-          generation: 1,
-          bytes: Data("core".utf8),
-          sha256: Data(SHA256.hash(data: Data("core".utf8))))))
+    XCTAssertTrue(transaction.save(
+      PersistedStateTransaction(bulk: PersistedState())))
+    XCTAssertTrue(core.save(PersistedCoreCheckpoint(
+      generation: 1,
+      bytes: Data("core".utf8),
+      sha256: Data(SHA256.hash(data: Data("core".utf8))))))
 
     XCTAssertTrue(persistence.wipeAll())
 

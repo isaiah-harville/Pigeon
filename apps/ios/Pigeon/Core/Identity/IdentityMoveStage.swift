@@ -103,12 +103,11 @@ struct IdentityMoveStage {
         try vaultStore.get() == keyData
       else { throw StageError.storageFailed }
       try synchronize(payloadURL)
-      try writeMarker(
-        Marker(
-          formatVersion: Self.markerVersion,
-          transferID: archive.transferID,
-          archiveDigest: digest, scopedAccounts: payload.scopedAccounts,
-          retirementSignature: nil, activated: false))
+      try writeMarker(Marker(
+        formatVersion: Self.markerVersion,
+        transferID: archive.transferID,
+        archiveDigest: digest, scopedAccounts: payload.scopedAccounts,
+        retirementSignature: nil, activated: false))
     } catch {
       try? cleanup(accounts: payload.scopedAccounts)
       throw error
@@ -154,9 +153,8 @@ struct IdentityMoveStage {
     else { throw StageError.invalidState }
     try promotePayload(payload, key: key)
     try promoteKeys(payload.scopedAccounts, root: root, vaultKey: keyData)
-    RelaySettings.setEntries(
-      Self.relayEntries(
-        enabled: payload.relayURLs, disabled: payload.disabledRelayURLs ?? []))
+    RelaySettings.setEntries(Self.relayEntries(
+      enabled: payload.relayURLs, disabled: payload.disabledRelayURLs ?? []))
     RelaySettings.droppedRelays = payload.droppedRelays ?? DroppedRelays()
     CoreCheckpointStore.markCheckpointCreated()
     IdentityManager.markContainerInitialized()

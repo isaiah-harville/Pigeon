@@ -35,21 +35,15 @@ struct ChatView: View {
       }
       .onDisappear { session.closeConversation(.direct(contact.id)) }
       .toolbar { chatToolbar }
-      .modifier(
-        ChatContactActions(
-          contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock)
-      )
-      .deleteForMeConfirmation(
-        isPresented: Binding(
-          get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })
-      ) {
+      .modifier(ChatContactActions(
+        contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock))
+      .deleteForMeConfirmation(isPresented: Binding(
+        get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })) {
         if let messageToDelete { session.deleteForMe(messageToDelete, in: contact) }
       }
-      .deleteForEveryoneConfirmation(
-        isPresented: Binding(
-          get: { messageToDeleteForEveryone != nil },
-          set: { if !$0 { messageToDeleteForEveryone = nil } })
-      ) {
+      .deleteForEveryoneConfirmation(isPresented: Binding(
+        get: { messageToDeleteForEveryone != nil },
+        set: { if !$0 { messageToDeleteForEveryone = nil } })) {
         if let messageToDeleteForEveryone {
           deleteForEveryone(messageToDeleteForEveryone)
         }

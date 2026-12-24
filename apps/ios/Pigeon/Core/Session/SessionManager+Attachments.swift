@@ -75,12 +75,11 @@ extension SessionManager {
         for attachment in sealed { store.remove(attachment.id) }
         throw AttachmentSendError.saveFailed
       }
-      sealed.append(
-        MessageAttachment(
-          id: id, mediaType: variant.mediaType, fileName: item.fileName, size: variant.size,
-          width: variant.width, height: variant.height,
-          durationMilliseconds: item.durationMilliseconds, thumbnail: item.thumbnail,
-          pointer: nil, state: .uploading))
+      sealed.append(MessageAttachment(
+        id: id, mediaType: variant.mediaType, fileName: item.fileName, size: variant.size,
+        width: variant.width, height: variant.height,
+        durationMilliseconds: item.durationMilliseconds, thumbnail: item.thumbnail,
+        pointer: nil, state: .uploading))
     }
     return sealed
   }

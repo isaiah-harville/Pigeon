@@ -106,13 +106,12 @@ final class SessionEngineTests: XCTestCase {
 
   func testAnEventHistoryCannotSaveStaysWithTheEngineAndMessagingStops() async throws {
     var failing = false
-    let fixture = try makeLocked(
-      io: EncryptedStoreIO(
-        write: { data, target, options in
-          if failing { throw CocoaError(.fileWriteOutOfSpace) }
-          try data.write(to: target, options: options)
-        },
-        remove: { target in try FileManager.default.removeItem(at: target) }))
+    let fixture = try makeLocked(io: EncryptedStoreIO(
+      write: { data, target, options in
+        if failing { throw CocoaError(.fileWriteOutOfSpace) }
+        try data.write(to: target, options: options)
+      },
+      remove: { target in try FileManager.default.removeItem(at: target) }))
     try await fixture.manager.attachStore(fixture.store)
     await fixture.bus.settle()
     let contact = try await addPeer("Bob", to: fixture)
@@ -153,10 +152,9 @@ final class SessionEngineTests: XCTestCase {
   }
 
   func testAStoreThatCannotBeWrittenStaysLocked() async throws {
-    let fixture = try makeLocked(
-      io: EncryptedStoreIO(
-        write: { _, _, _ in throw CocoaError(.fileWriteOutOfSpace) },
-        remove: { target in try FileManager.default.removeItem(at: target) }))
+    let fixture = try makeLocked(io: EncryptedStoreIO(
+      write: { _, _, _ in throw CocoaError(.fileWriteOutOfSpace) },
+      remove: { target in try FileManager.default.removeItem(at: target) }))
     do {
       try await fixture.manager.attachStore(fixture.store)
       XCTFail("nothing could be saved")

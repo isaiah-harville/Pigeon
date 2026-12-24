@@ -97,10 +97,9 @@ nonisolated extension FakeClientState {
     case .groupReceipt(let group, let id):
       delivered[id, default: []].insert(delivery.from)
       let intended = groups.first { $0.groupId == group }?.members.count ?? 1
-      emit(
-        .groupDelivered(
-          groupId: group, messageId: id, delivered: UInt32(delivered[id]?.count ?? 0),
-          intended: UInt32(max(0, intended - 1))))
+      emit(.groupDelivered(
+        groupId: group, messageId: id, delivered: UInt32(delivered[id]?.count ?? 0),
+        intended: UInt32(max(0, intended - 1))))
     default: return false
     }
     return true

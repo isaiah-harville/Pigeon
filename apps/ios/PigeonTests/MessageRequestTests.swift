@@ -281,10 +281,9 @@ final class MessageRequestTests: XCTestCase {
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-silent-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
-    local.contacts.append(
-      Contact(
-        id: card.memberID, card: card.card, displayName: "Pending",
-        verifiedInPerson: false, requestState: .incoming, requestCreatedAt: Date()))
+    local.contacts.append(Contact(
+      id: card.memberID, card: card.card, displayName: "Pending",
+      verifiedInPerson: false, requestState: .incoming, requestCreatedAt: Date()))
     XCTAssertTrue(local.persist())
 
     bus.disconnect(local)

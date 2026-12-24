@@ -65,12 +65,10 @@ final class CoreIdentityProviderTests: XCTestCase {
     }
     XCTAssertFalse(CoreIdentityProvider.isClassicalScopedAccount("identity.mls.mldsa65.seed"))
     XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount("identity.mls.mldsa65.seed"))
-    XCTAssertTrue(
-      CoreIdentityProvider.isScopedIdentityAccount(
-        "identity.group.abcdef.capability.mldsa65.seed"))
-    XCTAssertTrue(
-      CoreIdentityProvider.isScopedIdentityAccount(
-        "identity.group.abcdef.recovery.mldsa65.seed"))
+    XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount(
+      "identity.group.abcdef.capability.mldsa65.seed"))
+    XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount(
+      "identity.group.abcdef.recovery.mldsa65.seed"))
     XCTAssertFalse(
       CoreIdentityProvider.isScopedIdentityAccount("identity.ed25519.private"))
     XCTAssertFalse(

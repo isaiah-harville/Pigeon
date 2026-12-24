@@ -85,12 +85,10 @@ final class CoreCheckpointStoreTests: XCTestCase {
   func testCorruptStoredChecksumIsNotLoaded() throws {
     let fixture = makeFixture()
     defer { try? FileManager.default.removeItem(at: fixture.url) }
-    XCTAssertTrue(
-      fixture.encryptedStore.save(
-        PersistedCoreCheckpoint(
-          generation: 1,
-          bytes: Data("tampered".utf8),
-          sha256: Data(repeating: 0, count: 32))))
+    XCTAssertTrue(fixture.encryptedStore.save(PersistedCoreCheckpoint(
+      generation: 1,
+      bytes: Data("tampered".utf8),
+      sha256: Data(repeating: 0, count: 32))))
 
     XCTAssertThrowsError(try fixture.store.load()) { error in
       XCTAssertEqual(error as? PlatformError, .Corrupt)

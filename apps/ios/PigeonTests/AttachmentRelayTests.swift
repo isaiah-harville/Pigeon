@@ -10,10 +10,9 @@ extension SessionEngineTests {
   func testAnAttachmentTheEngineRefusesToFetchIsShownAsFailed() async throws {
     let fixture = try await makeFixture()
     let contact = try await addPeer("Bob", to: fixture)
-    let attachment = MessageAttachment(
-      received: Attachment(
-        mediaType: "image/jpeg", fileName: nil, size: 3, width: 4, height: 3, durationMs: 0,
-        thumbnail: Data(), pointer: Data("elsewhere".utf8)))
+    let attachment = MessageAttachment(received: Attachment(
+      mediaType: "image/jpeg", fileName: nil, size: 3, width: 4, height: 3, durationMs: 0,
+      thumbnail: Data(), pointer: Data("elsewhere".utf8)))
     var message = ChatMessage(mine: false, text: "")
     message.attachments = [attachment]
     XCTAssertTrue(fixture.manager.record(message, for: contact.id))

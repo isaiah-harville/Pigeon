@@ -7,10 +7,9 @@ final class ShareViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    let host = UIHostingController(
-      rootView: ShareConfirmationView(model: model) { [weak self] in
-        self?.extensionContext?.completeRequest(returningItems: nil)
-      })
+    let host = UIHostingController(rootView: ShareConfirmationView(model: model) { [weak self] in
+      self?.extensionContext?.completeRequest(returningItems: nil)
+    })
     addChild(host)
     host.view.frame = view.bounds
     host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

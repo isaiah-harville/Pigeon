@@ -102,11 +102,10 @@ extension LiveRelayTests {
   }
 
   func photoFile() throws -> URL {
-    let context = try XCTUnwrap(
-      CGContext(
-        data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let context = try XCTUnwrap(CGContext(
+      data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(CGColor(red: 0.1, green: 0.6, blue: 0.4, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
     let jpeg = try XCTUnwrap(BoundedImage.jpeg(try XCTUnwrap(context.makeImage()), quality: 0.9))

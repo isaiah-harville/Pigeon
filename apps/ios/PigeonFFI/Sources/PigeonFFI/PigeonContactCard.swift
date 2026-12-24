@@ -27,8 +27,7 @@ public struct PigeonContactCard: Equatable, Sendable {
 
   /// This device's own card for its ML-DSA-65 root public key.
   public init(rootPublicKey: Data, name: String, relayURLs: [String]) throws {
-    try self.init(
-      decoding: encodeContactCard(
-        rootPublicKey: rootPublicKey, name: name, relayUrls: relayURLs))
+    try self.init(decoding: encodeContactCard(
+      rootPublicKey: rootPublicKey, name: name, relayUrls: relayURLs))
   }
 }

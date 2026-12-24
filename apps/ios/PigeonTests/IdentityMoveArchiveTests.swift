@@ -110,14 +110,12 @@ final class IdentityMoveArchiveTests: XCTestCase {
 
   func testAnEarlierArchiveWithAWrongDigestOrBothStatesIsRefused() throws {
     XCTAssertThrowsError(
-      try IdentityMoveArchive.decode(
-        archive(
-          version: 2, changing: ["checkpoint": checkpoint(digestOf: Data("other".utf8))],
-          without: ["engineState"])))
+      try IdentityMoveArchive.decode(archive(
+        version: 2, changing: ["checkpoint": checkpoint(digestOf: Data("other".utf8))],
+        without: ["engineState"])))
     XCTAssertThrowsError(
-      try IdentityMoveArchive.decode(
-        archive(
-          version: 3, changing: ["checkpoint": checkpoint(digestOf: Data("checkpoint".utf8))],
-          without: [])))
+      try IdentityMoveArchive.decode(archive(
+        version: 3, changing: ["checkpoint": checkpoint(digestOf: Data("checkpoint".utf8))],
+        without: [])))
   }
 }

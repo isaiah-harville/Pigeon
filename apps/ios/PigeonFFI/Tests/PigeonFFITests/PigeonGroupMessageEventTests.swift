@@ -20,10 +20,9 @@ final class PigeonGroupMessageEventTests: XCTestCase {
     event.groupMessageEdited = edited
     XCTAssertEqual(
       try PigeonCoreEvent(proto: event)?.body,
-      .groupMessageEdited(
-        PigeonGroupMessageEditedEvent(
-          groupID: groupID, messageID: "edit", senderIdentity: sender, targetMessageID: target,
-          body: Data("fixed".utf8), epoch: 4)))
+      .groupMessageEdited(PigeonGroupMessageEditedEvent(
+        groupID: groupID, messageID: "edit", senderIdentity: sender, targetMessageID: target,
+        body: Data("fixed".utf8), epoch: 4)))
 
     var deleted = Pigeon_Wire_V1_GroupMessageDeleted()
     deleted.groupID = groupID
@@ -34,10 +33,9 @@ final class PigeonGroupMessageEventTests: XCTestCase {
     event.groupMessageDeleted = deleted
     XCTAssertEqual(
       try PigeonCoreEvent(proto: event)?.body,
-      .groupMessageDeleted(
-        PigeonGroupMessageDeletedEvent(
-          groupID: groupID, messageID: "delete", senderIdentity: sender, targetMessageID: target,
-          epoch: 4)))
+      .groupMessageDeleted(PigeonGroupMessageDeletedEvent(
+        groupID: groupID, messageID: "delete", senderIdentity: sender, targetMessageID: target,
+        epoch: 4)))
 
     var read = Pigeon_Wire_V1_GroupMessagesRead()
     read.groupID = groupID
@@ -47,9 +45,8 @@ final class PigeonGroupMessageEventTests: XCTestCase {
     event.groupMessagesRead = read
     XCTAssertEqual(
       try PigeonCoreEvent(proto: event)?.body,
-      .groupMessagesRead(
-        PigeonGroupMessagesReadEvent(
-          groupID: groupID, readerIdentity: sender, messageIDs: [target], epoch: 4)))
+      .groupMessagesRead(PigeonGroupMessagesReadEvent(
+        groupID: groupID, readerIdentity: sender, messageIDs: [target], epoch: 4)))
 
     var typing = Pigeon_Wire_V1_GroupTypingChanged()
     typing.groupID = groupID

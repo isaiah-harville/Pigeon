@@ -1,4 +1,4 @@
-required-version = "0.3.0"
+required-version = "0.4.0"
 line-endings = "lf"
 safety-comments = true
 provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
