@@ -108,6 +108,8 @@ message TellOwnDevices {
   string note_id = 1;
   ContactDecision decision = 2;
   repeated string own_relay_urls = 3;
+  // Only this one of them, or empty for all.
+  bytes only_member_id = 4;
 }
 
 // Tells one of this user's other devices something about old messages.
@@ -141,6 +143,8 @@ message ContactDecision {
   // Their card, for ACCEPTED, so a device that never saw the request can write
   // to them.
   bytes contact_card = 5;
+  // For ACCEPTED: an encoded LinkedDevices, if they are a linked person.
+  bytes linked_devices = 6;
 }
 
 // A payload between devices that no history shows.
@@ -281,6 +285,15 @@ message StoredPerson {
   uint64 wanted_version = 8;
   // The last version two different lists were reported for.
   uint64 conflict_version = 9;
+  // An encoded LinkedDevices, for a person whom no directory lists. Then
+  // signed_list is empty.
+  bytes linked_devices = 10;
+  // Rises each time linked_devices changes, to order the devices by when this
+  // client first saw them.
+  uint64 linked_version = 11;
+  // Devices in linked_devices that this client does not count: they are blocked,
+  // or belong to someone else.
+  repeated bytes left_out = 12;
 }
 
 message SeenDevice {

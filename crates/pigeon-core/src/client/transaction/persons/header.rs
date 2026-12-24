@@ -65,8 +65,8 @@ fn person_header(
         None => contact.claimed_account.clone().or_else(listed),
     };
     Ok(Some(proto::PersonHeader {
-        sender_list: held(&sender.digest())?.map(|list| list.stamp()),
-        recipient_list: recipient_list.map(|list| list.stamp()),
+        sender_list: held(&sender.digest())?.and_then(|list| list.stamp()),
+        recipient_list: recipient_list.and_then(|list| list.stamp()),
         sender: Some(sender.to_proto()),
         recipient,
         conversation_id: copy.conversation_id.to_owned(),
@@ -85,6 +85,7 @@ pub(in crate::client::transaction) fn address(
 ) -> Result<proto::PairwisePayload, Error> {
     let person = person_header(candidate, index, copy)?;
     let own_list = own_account(candidate)?
+        .filter(|own| !own.is_linked())
         .and_then(|own| position(candidate, &own.person_id()))
         .map(|at| candidate.persons[at].signed_list.clone());
     let contact = &mut candidate.pairwise_contacts[index];
@@ -167,8 +168,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
+        if let (None, Some(recipient)) = (own_account(candidate)?, &names.recipient)
+            && recipient.is_linked()
+            && !agreed_to_join(candidate, recipient)
+        {
+            return Err(Error::InvalidSignature);
+        }
         if let Some(sender) = &names.sender {
             let index = contact_position(candidate, member).ok_or(Error::Serialization)?;
+            if switches_kind(&candidate.pairwise_contacts[index], sender)? {
+                return Err(Error::InvalidSignature);
+            }
             if blocked_person(candidate, &sender.digest()).is_some() {
                 drop_device(candidate, &sender.digest(), index)?;
                 return Ok(ReceivedHeader::Blocked);
@@ -331,6 +341,26 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
+/// Whether this device agreed to be linked to the person `account` names.
+fn agreed_to_join(candidate: &proto::ClientCheckpoint, account: &AccountName) -> bool {
+    MemberId::from_bytes(&candidate.link_consent_first_member_id)
+        .is_ok_and(|first| *account == AccountName::linked(&first))
+}
+
+/// Whether a device that proved to be one person's now names another, and a
+/// directory lists only one of them, or neither. Both kinds of account are set
+/// once, so an honest device never does.
+fn switches_kind(
+    contact: &proto::StoredPairwiseContact,
+    account: &AccountName,
+) -> Result<bool, Error> {
+    let Some(claimed) = contact.claimed_account.as_ref().filter(|_| contact.joined) else {
+        return Ok(false);
+    };
+    let claimed = stored_name(claimed)?;
+    Ok(claimed != *account && (claimed.is_linked() || account.is_linked()))
+}
+
 /// Records the account a contact names as its own. One that was opened from
 /// the list of somebody else is a stranger again: the user asked for that
 /// person, not for whoever owns the device.
@@ -339,6 +369,7 @@ fn claim(contact: &mut proto::StoredPairwiseContact, account: &AccountName) {
     if contact.claimed_account != claimed {
         contact.joined = false;
         contact.offered_list.clear();
+        contact.offered_linked_devices.clear();
     }
     contact.claimed_account = claimed;
     if !contact.opened_for.is_empty() && contact.opened_for != account.digest() {
@@ -361,7 +392,9 @@ fn compare_stamp(
 ) -> Result<(), Error> {
     let is_contact = contact_position(candidate, member)
         .is_some_and(|index| candidate.pairwise_contacts[index].relationship == CONTACT);
-    let Some(at) = position(candidate, &account.person_id()).filter(|_| is_contact) else {
+    let Some(at) =
+        position(candidate, &account.person_id()).filter(|_| is_contact && !account.is_linked())
+    else {
         return Ok(());
     };
     let stored = &mut candidate.persons[at];

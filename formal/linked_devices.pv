@@ -1,0 +1,212 @@
+(* Devices of one person that vouch for each other, with no directory (ADR 0023,
+   docs/design/linked-devices.md).
+
+   The attacker is the network, every relay, any contact, and any other person,
+   whose devices it makes itself. It may also steal any device of an honest person,
+   before or after that device is removed.
+
+   Code:
+   - crates/pigeon-core/src/directory/linked/wire.rs `link_transcript`,
+     `consent_transcript`, `check_signatures`.
+   - crates/pigeon-core/src/directory/linked/mod.rs `stands`, `current`,
+     `takes_word_of`, `merged`.
+   - crates/pigeon-core/src/client/transaction/persons/linking.rs
+     `stage_link_device`, `stage_consent_to_link`, `stage_unlink_device`.
+   - crates/pigeon-core/src/client/transaction/persons/linked.rs
+     `stage_hear_links`, `stage_merge_links`.
+   - crates/pigeon-core/src/directory/account.rs `AccountName::new`.
+
+   A person here has a first device and two more. A client hears of one link, one
+   removal, and one more link, in that order. `device_linking.pv` has the steps in
+   which the user confirms. *)
+
+free net: channel.
+
+type root.
+type rootpub.
+type memberid.
+
+fun pk(root): rootpub.
+fun sign(root, bitstring): bitstring.
+reduc forall k: root, m: bitstring; checksign(sign(k, m), pk(k), m) = true.
+fun member_id(rootpub): memberid.
+
+(* The two domain strings, and what an MLS chat authenticates: who said it, and to
+   whom. *)
+fun link_transcript(memberid, memberid, memberid): bitstring [data].
+fun consent_transcript(memberid, memberid, memberid): bitstring [data].
+fun chat_message(memberid, bitstring): bitstring [data].
+
+fun says_removed(memberid, memberid): bitstring [data].
+const says_hello: bitstring.
+const nobody: memberid.
+
+(* A person's id is a hash of the directory's name and the account in it. *)
+type name.
+type personid.
+free linked_directory: name.
+fun person_id(name, memberid): personid.
+fun account_as_member(bitstring): memberid [typeConverter].
+letfun linked_person(first: memberid) = person_id(linked_directory, first).
+
+event Owned(memberid, memberid).
+event Stolen(memberid, memberid).
+event Confirmed(memberid, memberid, memberid).
+event Consented(memberid, memberid, memberid).
+event SaidRemoved(memberid, memberid, memberid).
+event Kept(memberid, memberid, memberid).
+event Joined(memberid, memberid, memberid, memberid).
+event JoinedDespiteTheft(memberid, memberid, memberid, memberid).
+event Removed(memberid, memberid, memberid, memberid).
+event JoinedAfter(memberid, memberid, memberid, memberid, memberid, memberid).
+event Believed(memberid, memberid, memberid, memberid).
+event BelievedNewcomer(memberid, memberid, memberid).
+event IsLinkedPerson(personid).
+event IsDirectoryAccount(personid).
+
+(* A client takes a first device from a card. It then hears the rest. *)
+let Contact(me: memberid) =
+  in(net, first_key: rootpub);
+  let first = member_id(first_key) in
+  event IsLinkedPerson(linked_person(first));
+  in(net, (second_key: rootpub, by_linker: bitstring, by_device: bitstring));
+  let second = member_id(second_key) in
+  if checksign(by_linker, first_key, link_transcript(first, first, second)) then
+  if checksign(by_device, second_key, consent_transcript(first, first, second)) then
+  if second <> first then
+  event Joined(me, first, first, second);
+  event JoinedDespiteTheft(me, first, first, second);
+  (* A device it counts says that the other is gone. *)
+  in(net, (from_key: rootpub, removed: memberid, kept: memberid, word: bitstring));
+  let from = member_id(from_key) in
+  if checksign(word, from_key, chat_message(me, says_removed(removed, kept))) then
+  if from = first || from = second then
+  if removed = first || removed = second then
+  if removed <> from then
+  event Removed(me, first, from, removed);
+  (* A link that it hears of later, whenever that was signed. *)
+  in(net, (linker_key: rootpub, third_key: rootpub, later_link: bitstring, later_consent: bitstring));
+  let linker = member_id(linker_key) in
+  let third = member_id(third_key) in
+  if checksign(later_link, linker_key, link_transcript(first, linker, third)) then
+  if checksign(later_consent, third_key, consent_transcript(first, linker, third)) then
+  if linker = from || (linker = removed && third = kept) then
+  if third <> removed then
+  event JoinedAfter(me, first, from, removed, linker, third);
+  (* Who may say something now. *)
+  in(net, (teller_key: rootpub, told: bitstring));
+  let teller = member_id(teller_key) in
+  if checksign(told, teller_key, chat_message(me, says_hello)) then
+  if teller = from || teller = third then
+  event Believed(me, first, removed, teller).
+
+(* Someone who adds the person later, from what a device of theirs shows and says. *)
+let Newcomer(me: memberid) =
+  in(net, (first_key: rootpub, teller_key: rootpub, link: bitstring, consent: bitstring, told: bitstring));
+  let first = member_id(first_key) in
+  let teller = member_id(teller_key) in
+  if checksign(link, first_key, link_transcript(first, first, teller)) then
+  if checksign(consent, teller_key, consent_transcript(first, first, teller)) then
+  if checksign(told, teller_key, chat_message(me, says_hello)) then
+  event BelievedNewcomer(me, first, teller).
+
+(* A client whose host pinned a directory takes an account's name from it. *)
+let DirectoryUser =
+  in(net, (directory: name, account: bitstring));
+  if directory <> linked_directory then
+  event IsDirectoryAccount(person_id(directory, account_as_member(account))).
+
+(* The user confirms on `linker`, and `device` agreed to join this person. *)
+let Link(first: memberid, linker: root, device: root) =
+  let linker_id = member_id(pk(linker)) in
+  let device_id = member_id(pk(device)) in
+  event Consented(first, linker_id, device_id);
+  let agreed = sign(device, consent_transcript(first, linker_id, device_id)) in
+  event Confirmed(first, linker_id, device_id);
+  out(net, (agreed, sign(linker, link_transcript(first, linker_id, device_id)))).
+
+let Unlink(first: memberid, remover: root, gone: memberid, keep: memberid) =
+  in(net, contact: memberid);
+  event SaidRemoved(first, member_id(pk(remover)), gone);
+  event Kept(first, gone, keep);
+  out(net, sign(remover, chat_message(contact, says_removed(gone, keep)))).
+
+let Write(device: root) =
+  in(net, contact: memberid);
+  out(net, sign(device, chat_message(contact, says_hello))).
+
+let Steal(first: memberid, device: root) =
+  event Stolen(first, member_id(pk(device)));
+  out(net, device).
+
+let LinkedPerson =
+  new one: root;
+  new two: root;
+  new three: root;
+  out(net, (pk(one), pk(two), pk(three)));
+  let first = member_id(pk(one)) in
+  let second = member_id(pk(two)) in
+  let third = member_id(pk(three)) in
+  event Owned(first, first);
+  event Owned(first, second);
+  event Owned(first, third);
+  (Link(first, one, two) | Link(first, one, three) | Link(first, two, three)
+ | (! Unlink(first, one, second, nobody))
+ | (! Unlink(first, one, second, third))
+ | (! Unlink(first, two, first, nobody))
+ | (! Unlink(first, two, first, third))
+ | (! Write(one)) | (! Write(two)) | (! Write(three))
+ | Steal(first, one) | Steal(first, two) | Steal(first, three)).
+
+(* A device joins a person only by a link that the user confirmed on the device that
+   signed it, unless that device was stolen. *)
+query me: memberid, first: memberid, by: memberid, device: memberid;
+  event(Joined(me, first, by, device)) && event(Owned(first, by)) ==>
+    event(Confirmed(first, by, device)) || event(Stolen(first, by)).
+
+(* An honest device is in no person that it did not agree to join. *)
+query me: memberid, first: memberid, by: memberid, owner: memberid, device: memberid;
+  event(Joined(me, first, by, device)) && event(Owned(owner, device)) ==>
+    event(Consented(first, by, device)) || event(Stolen(owner, device)).
+
+(* Neither a relay, nor a contact, nor anyone else removes a device. *)
+query me: memberid, first: memberid, from: memberid, gone: memberid, stolen: memberid;
+  event(Removed(me, first, from, gone)) && event(Owned(first, first)) ==>
+    event(SaidRemoved(first, from, gone)) || event(Stolen(first, stolen)).
+
+(* A removed device links nobody and does not come back, though a thief has it. What
+   joins was confirmed by the user, on the device that is left or on the removed one
+   before the user kept the link. *)
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid, device: memberid;
+  event(JoinedAfter(me, first, from, gone, by, device)) && event(Owned(first, from)) ==>
+    event(Confirmed(first, from, device)) || event(Kept(first, gone, device)) || event(Stolen(first, from)).
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid;
+  event(JoinedAfter(me, first, from, gone, by, gone)).
+
+(* What a removed device says does not count with anyone who heard. *)
+query me: memberid, first: memberid, gone: memberid; event(Believed(me, first, gone, gone)).
+
+(* No directory's account is ever a linked person. *)
+query person: personid; event(IsLinkedPerson(person)) && event(IsDirectoryAccount(person)).
+
+(* The gap: whoever has a current device links what they like. *)
+query me: memberid, first: memberid, by: memberid, device: memberid;
+  event(JoinedDespiteTheft(me, first, by, device)) && event(Owned(first, by)) ==>
+    event(Confirmed(first, by, device)).
+
+(* The gap: someone who never heard of a removal believes the removed device. *)
+query me: memberid, first: memberid, from: memberid, gone: memberid;
+  event(BelievedNewcomer(me, first, gone)) && event(SaidRemoved(first, from, gone)).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query me: memberid, first: memberid, by: memberid, device: memberid; event(Joined(me, first, by, device)).
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid, device: memberid;
+  event(JoinedAfter(me, first, from, gone, by, device)).
+query me: memberid, first: memberid, gone: memberid, teller: memberid;
+  event(Believed(me, first, gone, teller)).
+query person: personid; event(IsDirectoryAccount(person)).
+
+process
+  (! LinkedPerson)
+| (! new me: memberid; out(net, me); (Contact(me) | Newcomer(me)))
+| (! DirectoryUser)

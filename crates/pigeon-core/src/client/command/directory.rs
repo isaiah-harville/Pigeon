@@ -120,12 +120,24 @@ impl ClientCommand {
         decision: proto::ContactDecision,
         own_relay_urls: Vec<String>,
     ) -> Result<Self, Error> {
+        Self::tell_own_device(command_id, note_id, decision, own_relay_urls, None)
+    }
+
+    /// As [`Self::tell_own_devices`], for one of them, or for all.
+    pub fn tell_own_device(
+        command_id: impl Into<String>,
+        note_id: impl Into<String>,
+        decision: proto::ContactDecision,
+        own_relay_urls: Vec<String>,
+        only: Option<MemberId>,
+    ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
             proto::client_command::Body::TellOwnDevices(proto::TellOwnDevices {
                 note_id: note_id.into(),
                 decision: Some(decision),
                 own_relay_urls,
+                only_member_id: only.map_or_else(Vec::new, |member| member.as_bytes().to_vec()),
             }),
         )
     }

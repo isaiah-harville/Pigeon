@@ -4,9 +4,10 @@
 use sha2::{Digest, Sha256};
 
 use super::DirectoryError;
+use super::linked::LINKED_DIRECTORY;
 use crate::Error;
 use crate::identity::MemberId;
-use crate::wire::proto;
+use crate::wire::{MEMBER_ID_BYTES, proto};
 
 const PERSON_ID_DOMAIN: &[u8] = b"pigeon.person.v1";
 pub(crate) const MAX_DIRECTORY_BYTES: usize = 64;
@@ -24,10 +25,32 @@ impl AccountName {
     /// `account` is its stable id for the account; people this account writes
     /// to learn it, so it should not be an email address or a phone number.
     pub fn new(directory: &str, account: &str) -> Result<Self, DirectoryError> {
-        Ok(Self {
+        let name = Self {
             directory: plain_text(directory, "directory name", MAX_DIRECTORY_BYTES)?,
             account: plain_text(account, "account id", MAX_ACCOUNT_BYTES)?,
-        })
+        };
+        if name.is_linked() && !is_member_id(account) {
+            return Err(DirectoryError::ReservedName);
+        }
+        Ok(name)
+    }
+
+    /// The person whose devices vouch for each other, `first` before the others.
+    pub(crate) fn linked(first: &MemberId) -> Self {
+        Self {
+            directory: LINKED_DIRECTORY.to_owned(),
+            account: first
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        }
+    }
+
+    /// Whether this names a person whose devices vouch for each other. No
+    /// directory can have an account with such a name.
+    pub fn is_linked(&self) -> bool {
+        self.directory == LINKED_DIRECTORY
     }
 
     pub fn directory(&self) -> &str {
@@ -89,6 +112,14 @@ impl PersonId {
             Err(_) => MemberId::from_bytes(bytes).map(Self::Device),
         }
     }
+}
+
+/// One spelling for each member id, so that a person has one name.
+fn is_member_id(account: &str) -> bool {
+    account.len() == 2 * MEMBER_ID_BYTES
+        && account
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn plain_text(

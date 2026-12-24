@@ -19,7 +19,7 @@ mod release;
 mod snapshot;
 mod verified_policies;
 
-pub use persons::ItemCopy;
+pub use persons::{ItemCopy, LinkNotesFrom};
 use snapshot::is_rejected_sequenced_input;
 
 use std::sync::Mutex;
@@ -46,4 +46,8 @@ pub struct PigeonClient<S, I> {
     /// Set by the host each time it opens the client, never stored: the keys
     /// ship in the host's app.
     directory: Option<PinnedDirectory>,
+    /// Set by the host in the same way: whether it follows linked devices.
+    reads_links: bool,
+    /// Whose notes about linking a device are read now.
+    link_notes_from: LinkNotesFrom,
 }

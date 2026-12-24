@@ -60,6 +60,10 @@ message ClientCheckpoint {
   // Welcomes that this device can't accept until it knows that the admins it
   // knew in the group are gone. At most one for each group and notifying contact.
   repeated WaitingGroupWelcome waiting_group_welcomes = 37;
+  // The first device of the person this device agreed to join, and the device
+  // it told so. It never agrees to join another person.
+  bytes link_consent_first_member_id = 38;
+  bytes link_consent_linked_by = 39;
 }
 
 message WaitingGroupWelcome {

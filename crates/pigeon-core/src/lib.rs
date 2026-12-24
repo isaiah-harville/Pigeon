@@ -32,10 +32,10 @@ pub use attachment::{
 };
 pub use client::{
     AppEvent, ClientCommand, ClientOutput, ClientSnapshot, GroupMessageOutcome, ItemCopy,
-    OutboundItem, PigeonClient,
+    LinkNotesFrom, OutboundItem, PigeonClient,
 };
 pub use directory::{
-    AccountName, DeviceList, DirectoryError, HeldList, ListedDevice, Person, PersonId,
+    AccountName, DeviceList, DirectoryError, HeldList, LinkError, ListedDevice, Person, PersonId,
     PinnedDirectory, SignedDeviceList, rewrites_display,
 };
 pub use error::Error;

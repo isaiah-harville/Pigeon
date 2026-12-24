@@ -136,3 +136,12 @@ replacement-seals-to-the-old-recovery-key	recovery_backup	replaced-recovery-key-
 replacement-keeps-the-history-key	recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	let writes_after = k in	let writes_after = old in
 device-that-heard-keeps-the-history-key	recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	let writes_after_hearing = made_then in	let writes_after_hearing = old in
 backup-history-key-not-rotated	recovery_backup	removed-device-reads-nothing-in-a-later-backup	let rotated = k in	let rotated = old in
+no-link-signature-check	linked_devices	only-a-device-the-user-confirmed-joins	  if checksign(by_linker, first_key, link_transcript(first, first, second)) then	  if true then
+no-link-consent-check	linked_devices	device-joins-only-a-person-it-agreed-to	  if checksign(by_device, second_key, consent_transcript(first, first, second)) then	  if true then
+consent-names-no-person	linked_devices	device-joins-only-a-person-it-agreed-to	fun consent_transcript(memberid, memberid, memberid): bitstring [data].	fun agreed(memberid): bitstring [data]. letfun consent_transcript(p: memberid, by: memberid, d: memberid) = agreed(d).
+removal-from-outside-the-chat	linked_devices	only-the-persons-devices-remove-one	  if checksign(word, from_key, chat_message(me, says_removed(removed, kept))) then	  if true then
+links-of-a-removed-device-stand	linked_devices	removed-device-links-nobody	(linker = removed && third = kept)	linker = removed
+link-undoes-a-removal	linked_devices	removed-device-never-comes-back,removed-device-is-not-believed	  if third <> removed then	  if true then
+removed-device-still-speaks	linked_devices	removed-device-is-not-believed	  if teller = from || teller = third then	  if teller = from || teller = third || teller = removed then
+no-reserved-directory-name	linked_devices	linked-person-is-no-directory-account	  if directory <> linked_directory then	  if true then
+removal-by-any-sender	linked_devices	only-the-persons-devices-remove-one	  if from = first || from = second then	  if true then

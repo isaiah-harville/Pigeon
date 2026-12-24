@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, sealed history, device approval, or recovery key code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, sealed history, device approval, recovery key, or linked device code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -132,7 +132,8 @@ a new writer of `joined`, or code that acts for a person without `speaks_through
 who changed a message that does not ask `may_change`; and a new caller of
 `hand_over` or `start_sending`, or a new way for an `Answer` to become
 `Approved`; and a new caller of `seal_to_backup`, or a new place that takes a history key
-from a recovery copy. If nothing
+from a recovery copy; and a new way to get a `LinkedDevices` other than `verify`, `first`,
+`with_link`, `without`, and `merged`. If nothing
 covered changed, run the check once (step 2) and stop.
 
 ## Coverage record
@@ -195,6 +196,9 @@ covered changed, run the check once (step 2) and stop.
 | `backup-store-learns-no-text`, `removed-device-reads-nothing-in-a-later-backup`, `restored-key-is-one-an-own-device-sealed` | `recovery_backup.pv` `KeepCopy` and `Restore` | `crates/pigeon-client/src/history/recovery/key.rs`: `keypair`, `setup`; `recovery/setup.rs`: `seal_copy`, `read`, `open`; `recovery/steps.rs`: `keep_recovery_copy`, `restore_backup`; `crates/pigeon-core/src/identity/backup.rs`: `BackupKeypair::open`, `seal_to_backup` |
 | `text-after-a-restore-stays-secret` | `recovery_backup.pv` `Restore` | `recovery/steps.rs`: `restore_backup`, `make_wanted_key`; `history/sync.rs`: `sync` |
 | `replaced-recovery-key-opens-nothing-sealed-later`, `only-an-own-device-closes-a-recovery-key` | `recovery_backup.pv` `Close`, `Hear`, and the replacing person | `recovery/state.rs`: `confirm_recovery_key`, `settle_recovery`; `recovery/setup.rs`: `seal_notice`, `notice`; `recovery/steps.rs`: `close_recovery_keys`, `make_wanted_key` |
+| `only-a-device-the-user-confirmed-joins`, `device-joins-only-a-person-it-agreed-to` | `linked_devices.pv` `Contact`, `Link` | `directory/linked/wire.rs`: `link_transcript`, `consent_transcript`, `check_signatures`; `client/transaction/persons/linking.rs`: `stage_link_device`, `stage_consent_to_link` |
+| `only-the-persons-devices-remove-one`, `removed-device-links-nobody`, `removed-device-never-comes-back`, `removed-device-is-not-believed` | `linked_devices.pv` `Contact`, `Unlink` | `directory/linked/mod.rs`: `stands`, `current`, `takes_word_of`, `merged`, `without`; `persons/linked.rs`: `stage_hear_links`, `stage_merge_links`, `stage_learn_links` |
+| `linked-person-is-no-directory-account` | `linked_devices.pv` `DirectoryUser` | `directory/account.rs`: `AccountName::new`, `linked`; `directory/list.rs`: `checked`; `persons/header.rs`: `switches_kind` |
 
 ## 2. Run the check
 

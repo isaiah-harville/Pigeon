@@ -6,6 +6,8 @@
 mod copies;
 mod header;
 mod history_notes;
+mod linked;
+mod linking;
 mod lists;
 mod sending;
 mod waiting;
@@ -13,6 +15,7 @@ mod waiting;
 pub use copies::ItemCopy;
 pub(super) use copies::is_copy_of;
 pub(super) use header::{CopyFor, ReceivedHeader, address};
+pub use linked::LinkNotesFrom;
 pub(super) use lists::{Notices, blocked_person_of, report_conflict};
 pub(super) use waiting::{MAX_WAITING, drop_unused};
 
@@ -22,7 +25,7 @@ use super::PigeonClient;
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::directory::{
-    AccountName, DirectoryError, HeldList, ListedPerson, MAX_DEVICE_LIST_BYTES,
+    AccountName, DirectoryError, HeldList, LinkedDevices, ListedPerson, MAX_DEVICE_LIST_BYTES,
     MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory, Seniority,
 };
 use crate::identity::{MemberId, SecureIdentity};
@@ -119,10 +122,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(Vec::new());
         };
         let local = self.member_id()?;
-        Ok(self
+        let devices = self
             .person_in(state, &own.person_id())?
             .map(|person| person.effective_devices())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if own.is_linked() && !devices.contains(&local) {
+            return Ok(Vec::new());
+        }
+        Ok(devices
             .into_iter()
             .filter(|device| *device != local)
             .collect())
@@ -189,20 +196,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_reject_device(device, candidate, &mut notices)?
             }
             Body::TellOwnDevices(tell) => {
-                let decision = tell.decision.clone().ok_or(Error::MalformedBundle)?;
-                let note = sending::device_note(
-                    &tell.note_id,
-                    proto::device_note::Body::Decision(decision),
-                );
-                self.stage_to_own_devices(
-                    &tell.note_id,
-                    note,
-                    "",
-                    &tell.own_relay_urls,
-                    candidate,
-                    output,
-                    &mut notices,
-                )?
+                self.stage_tell_own_devices(tell, candidate, output, &mut notices)?
+            }
+            Body::TellLinkingDevice(tell) => {
+                self.stage_tell_linking_device(tell, candidate, output)?
+            }
+            Body::ConsentToLink(consent) => {
+                self.stage_consent_to_link(consent, candidate, output)?
+            }
+            Body::LinkDevice(link) => self.stage_link_device(link, candidate, &mut notices)?,
+            Body::UnlinkDevice(unlink) => {
+                self.stage_unlink_device(command_id, unlink, candidate, output, &mut notices)?
+            }
+            Body::SetLinkedCard(set) => {
+                if !self.stage_set_linked_card(set, candidate, &mut notices)? {
+                    return Ok(false);
+                }
             }
             Body::TellDeviceOfHistory(tell) => {
                 self.stage_tell_device_of_history(tell, candidate, output, &mut notices)?
@@ -243,17 +252,23 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 && !unsettled.is_empty()
                 && contact.claimed_account != candidate.own_account
                 && person_of(contact)?.is_some_and(|person| unsettled.contains(person.as_slice()));
-            if is_contact && (!contact.offered_list.is_empty() || may_settle) {
+            if is_contact
+                && (!contact.offered_list.is_empty()
+                    || !contact.offered_linked_devices.is_empty()
+                    || may_settle)
+            {
                 waiting.push(MemberId::from_bytes(&contact.member_id)?);
             }
         }
         for member in waiting {
             self.stage_take_offer(&member, candidate, &mut notices)?;
+            self.stage_take_offered_links(&member, candidate, &mut notices)?;
             self.stage_join(&member, candidate, &mut notices)?;
         }
         output.events.append(&mut events);
         self.stage_send_waiting(command_id, candidate, output)?;
-        self.stage_tell_rejections(command_id, candidate, output)
+        self.stage_tell_rejections(command_id, candidate, output)?;
+        self.stage_tell_links(command_id, candidate, output)
     }
 
     /// Records this device's account. It is said once: contacts learned it, and
@@ -344,17 +359,37 @@ fn position(state: &proto::ClientCheckpoint, id: &PersonId) -> Option<usize> {
 fn write(stored: &mut proto::StoredPerson, person: &ListedPerson) {
     stored.person_id = person.list.list().account().digest().to_vec();
     stored.signed_list = person.list.signed().to_vec();
+    if let Some(linked) = &person.linked {
+        stored.linked_devices = linked.encode();
+        stored.linked_version = person.list.list().version();
+    }
     stored.seen_offset = person.seniority.offset;
     stored.seen = person.seniority.seen_to_proto();
     stored.rejections = person.seniority.rejections_to_proto();
 }
 
 fn decode(stored: &proto::StoredPerson) -> Result<ListedPerson, Error> {
+    let linked = match stored.linked_devices.as_slice() {
+        [] => None,
+        encoded => Some(LinkedDevices::from_stored(encoded).map_err(|_| Error::Serialization)?),
+    };
+    let list = match &linked {
+        Some(linked) => {
+            let left_out = stored
+                .left_out
+                .iter()
+                .map(|device| MemberId::from_bytes(device))
+                .collect::<Result<_, _>>()?;
+            linked.as_list(stored.linked_version, &left_out)
+        }
+        None => HeldList::from_stored(&stored.signed_list).map_err(|_| Error::Serialization)?,
+    };
     Ok(ListedPerson {
-        list: HeldList::from_stored(&stored.signed_list).map_err(|_| Error::Serialization)?,
+        list,
         seniority: Seniority::from_proto(&stored.seen, &stored.rejections, stored.seen_offset)
             .map_err(|_| Error::Serialization)?,
         claimed: BTreeSet::new(),
+        linked,
     })
 }
 
@@ -387,7 +422,8 @@ pub(super) fn are_well_formed(state: &proto::ClientCheckpoint) -> bool {
 
 fn is_well_formed(stored: &proto::StoredPerson) -> bool {
     stored.person_id.len() == 32
-        && !stored.signed_list.is_empty()
+        && stored.signed_list.is_empty() != stored.linked_devices.is_empty()
+        && stored.left_out.len() <= MAX_REMEMBERED_DEVICES
         && stored.signed_list.len() <= MAX_DEVICE_LIST_BYTES
         && stored.seen.len() <= MAX_REMEMBERED_DEVICES
         && stored

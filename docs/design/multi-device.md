@@ -708,13 +708,9 @@ The Pigeon app has no directory. It can turn on sealed iCloud history once it
 runs on the SDK. A replacement phone then gets old messages back. It still
 needs a way to say that two devices are one person.
 
-The same core allows it. A device list can be signed by a key that belongs to
-the person instead of a directory. An existing device scans the new one's QR
-code, signs a list, and sends it inside each chat. Contacts accept that key
-because a device they already know introduced it. That is WhatsApp's model. The
-work left is the signer type, the QR step, and handing the signing key to a new
-device over MLS. That key is identity material, so it must never sync. D11
-covers it.
+The person's devices say it themselves. An existing device scans the new one's QR code,
+and each signs for the other with its own root key. No key belongs to the person, so none
+has to move. [Link devices without a directory](linked-devices.md) is that design (D11).
 
 ## Compatibility
 

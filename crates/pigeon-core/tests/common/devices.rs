@@ -74,6 +74,22 @@ impl Devices {
             .unwrap();
     }
 
+    /// A client of someone whom no directory lists.
+    pub fn enter(&mut self, seed: u8, client: Client) {
+        self.clients.insert(seed, client);
+        let mailbox = device(seed, 1).card.mailbox_address().to_vec();
+        self.mailboxes.insert(mailbox, seed);
+    }
+
+    /// What `from` has to deliver, and to whom, without delivering it.
+    pub fn undelivered(&mut self, from: u8) -> Vec<(u8, proto::OutboundItem)> {
+        let pending = snapshot(self.client(from)).pending_outbound;
+        pending
+            .into_iter()
+            .filter_map(|item| Some((*self.mailboxes.get(&item.destination)?, item)))
+            .collect()
+    }
+
     pub fn seeds(&self) -> Vec<u8> {
         self.clients.keys().copied().collect()
     }
@@ -137,15 +153,21 @@ impl Devices {
     /// Delivers and acknowledges everything until nothing is left to deliver
     /// to a device that can be reached.
     pub fn settle(&mut self) {
-        while self.deliver() {}
+        while self.deliver(|_, _| true) {}
     }
 
-    fn deliver(&mut self) -> bool {
+    pub fn settle_between(&mut self, one: u8, other: u8) {
+        while self.deliver(|from, to| [(one, other), (other, one)].contains(&(from, to))) {}
+    }
+
+    fn deliver(&mut self, may_pass: impl Fn(u8, u8) -> bool) -> bool {
         let mut any = false;
         for from in self.clients.keys().copied().collect::<Vec<_>>() {
             for item in snapshot(self.client(from)).pending_outbound {
                 let to = self.mailboxes.get(&item.destination).copied();
-                let Some(to) = to.filter(|to| !self.unreachable.contains(to)) else {
+                let Some(to) =
+                    to.filter(|to| !self.unreachable.contains(to) && may_pass(from, *to))
+                else {
                     continue;
                 };
                 any = true;

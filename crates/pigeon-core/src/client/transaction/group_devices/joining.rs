@@ -138,7 +138,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         state: &proto::ClientCheckpoint,
     ) -> Result<LeafSupport, Error> {
-        let own = persons::own_account(state)?;
+        let own = persons::own_account(state)?.filter(|own| !own.is_linked());
         Ok(LeafSupport::Persons(own.map(|account| account.digest())))
     }
 

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::seniority::Seniority;
-use super::{AccountName, DirectoryError, HeldList, PersonId, PinnedDirectory};
+use super::{AccountName, DirectoryError, HeldList, LinkedDevices, PersonId, PinnedDirectory};
 use crate::identity::MemberId;
 
 /// Someone this client knows, and their devices.
@@ -31,6 +31,8 @@ pub(crate) struct ListedPerson {
     pub(crate) seniority: Seniority,
     /// Devices that named this account as their own.
     pub(crate) claimed: BTreeSet<MemberId>,
+    /// What the devices said, if no directory lists them.
+    pub(crate) linked: Option<LinkedDevices>,
 }
 
 impl Person {
@@ -69,6 +71,21 @@ impl Person {
 
     pub fn id(&self) -> PersonId {
         self.id
+    }
+
+    /// Whether no directory lists this person's devices, and they vouch for each
+    /// other.
+    pub fn is_linked(&self) -> bool {
+        self.account.as_ref().is_some_and(AccountName::is_linked)
+    }
+
+    /// Which device linked `device`, or `None` for the first one and for a
+    /// person whom a directory lists.
+    pub fn linked_by(&self, device: &MemberId) -> Option<MemberId> {
+        match &self.devices {
+            Devices::One(_) => None,
+            Devices::Listed(person) => person.linked.as_ref()?.linked_by(device),
+        }
     }
 
     pub fn account(&self) -> Option<&AccountName> {
@@ -127,7 +144,7 @@ impl Person {
         let Devices::Listed(person) = &mut self.devices else {
             return Err(DirectoryError::RejectionRefused);
         };
-        if !may_reject || !person.seniority.is_older(&by, &device) {
+        if person.linked.is_some() || !may_reject || !person.seniority.is_older(&by, &device) {
             return Err(DirectoryError::RejectionRefused);
         }
         person.seniority.reject(device, by);
@@ -145,7 +162,15 @@ impl ListedPerson {
             seniority: Seniority::first(list.list(), known),
             list,
             claimed: BTreeSet::new(),
+            linked: None,
         }
+    }
+
+    /// Takes what is now known of linked devices, as `list` has it.
+    pub(crate) fn follow_links(&mut self, linked: LinkedDevices, list: HeldList) {
+        self.seniority.take(list.list(), self.list.list().version());
+        self.list = list;
+        self.linked = Some(linked);
     }
 
     /// Replaces the list with a newer one that `directory` verified. Returns

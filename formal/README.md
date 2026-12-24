@@ -26,6 +26,8 @@ of those steps:
 - Giving old messages to a new device that the person approved
   (`device_approval.pv`).
 - A backup of message history that a recovery key opens (`recovery_backup.pv`).
+- Devices of one person that vouch for each other, with no directory
+  (`linked_devices.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -1203,6 +1205,45 @@ Code: `crates/pigeon-client/src/history/recovery/key.rs` (`RecoveryKey::keypair`
   `history/tests/recovery*.rs` cover them, with random schedules of several devices.
 - Entries, deletions, and imports, which `sealed_history.pv` describes.
 
+### Linked devices (`linked_devices.pv`)
+
+A person's devices link and remove each other, and tell contacts in their 1:1 chats
+([ADR 0023](../docs/adr/0023-linked-devices-vouch-for-each-other.md),
+[design](../docs/design/linked-devices.md)). The attacker is the network, every relay,
+every contact, and every other person. It may steal any device of an honest person,
+also one that was removed.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `only-a-device-the-user-confirmed-joins` | A contact counts a device as the person's only if the user confirmed it on the device that linked it, or that device was stolen. | A relay or a contact adds a device and reads the messages. |
+| `device-joins-only-a-person-it-agreed-to` | An honest device counts as part of a person only if it agreed to join that person. | Bob's phone turns up as one of Mallory's. |
+| `only-the-persons-devices-remove-one` | A device is removed only by a device of the same person, or once one of them was stolen. | A contact cuts someone off from their own chats. |
+| `removed-device-links-nobody` | After a removal, a contact counts a further device only if the user confirmed it on the device that is left, or chose to keep it. This holds if a thief has the removed device. | A thief links another device before or after losing the first. |
+| `removed-device-never-comes-back` | No link makes a removed device count again. | A replayed link brings a stolen phone back. |
+| `removed-device-is-not-believed` | A contact who heard of a removal takes nothing from that device about the person. | A thief removes the user's devices in return. |
+| `linked-person-is-no-directory-account` | No directory's account has the id of a linked person. | A directory takes a person over, or a linked device takes an account. |
+| `stolen-device-links-nobody` (known gap) | Expected to fail. It is the first property without the exception for a stolen device. | See the finding below. |
+| `newcomer-knows-of-a-removal` (known gap) | Expected to fail. It says that a new contact never believes a removed device. | See the finding below. |
+
+Code: `crates/pigeon-core/src/directory/linked/` (`check_signatures`, `stands`,
+`takes_word_of`, `merged`), `crates/pigeon-core/src/directory/account.rs`
+(`AccountName::new`), and `crates/pigeon-core/src/client/transaction/persons/`
+(`linking.rs`, `linked.rs` `stage_hear_links`).
+
+#### Findings
+
+1. **A stolen, unlocked device links devices until it is removed.** Each device signs with
+   its own key and can link any other, so a thief can too. The user removes the stolen
+   device, and what it linked goes with it.
+2. **Whoever never heard of a removal believes the removed device.** That is a contact who
+   has not got the note yet, and anyone the thief meets later.
+
+The model takes from MLS that a chat proves who wrote. It has three devices for a person,
+and a contact hears of one link, one removal, and one more link. It does not cover two
+devices that remove each other, how statements merge in other orders, limits, or lost
+statements. `crates/pigeon-core/src/directory/linked/tests.rs` and
+`crates/pigeon-core/tests/linked_schedule.rs` test those.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -1324,6 +1365,15 @@ nothing, so CI runs these on every change too.
 | `replacement-keeps-the-history-key` | `confirm_recovery_key` asks for no new key | replaced recovery key opens nothing sealed later |
 | `device-that-heard-keeps-the-history-key` | `settle_recovery` asks for no new key when it closes a recovery key | replaced recovery key opens nothing sealed later |
 | `backup-history-key-not-rotated` | the others keep the history key when a device leaves | removed device reads nothing in a later backup |
+| `no-link-signature-check` | `check_signatures` skips the linking device's signature | only a device the user confirmed joins |
+| `no-link-consent-check` | `check_signatures` skips the new device's signature | device joins only a person it agreed to |
+| `consent-names-no-person` | `consent_transcript` leaves out the person and the linking device | device joins only a person it agreed to |
+| `removal-from-outside-the-chat` | `stage_hear_links` takes a statement that no chat authenticated | only the person's devices remove one |
+| `removal-by-any-sender` | `takes_word_of` accepts any sender | only the person's devices remove one |
+| `links-of-a-removed-device-stand` | `stands` ignores the kept list | removed device links nobody |
+| `link-undoes-a-removal` | `current` counts a removed device that has a link | removed device never comes back, removed device is not believed |
+| `removed-device-still-speaks` | `takes_word_of` accepts a removed device | removed device is not believed |
+| `no-reserved-directory-name` | `AccountName::new` lets a directory take the reserved name | linked person is no directory account |
 
 
 ## Findings

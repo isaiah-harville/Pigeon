@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "proto/pigeon/wire/v1/identity.proto",
         "proto/pigeon/wire/v1/link_preview.proto",
         "proto/pigeon/wire/v1/person.proto",
+        "proto/pigeon/wire/v1/linked_devices.proto",
         "proto/pigeon/wire/v1/pairwise.proto",
         "proto/pigeon/wire/v1/group_persons.proto",
         "proto/pigeon/wire/v1/group.proto",

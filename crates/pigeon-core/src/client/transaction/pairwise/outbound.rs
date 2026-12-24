@@ -183,9 +183,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         item_id: &str,
         index: usize,
-        payload: proto::PairwisePayload,
+        mut payload: proto::PairwisePayload,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
+        payload.linked_devices_held = self.links_held(candidate, index)?;
         let to_own_device =
             self.is_own_device(candidate, &candidate.pairwise_contacts[index].member_id)?;
         let delivery = payload_delivery(&payload, to_own_device);

@@ -238,6 +238,41 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.stage_fan_out(fan_out, candidate, output, notices)
     }
 
+    /// What the user decided about a contact, with what this device knows of the
+    /// contact's linked devices, for one that never met them.
+    pub(super) fn stage_tell_own_devices(
+        &self,
+        tell: &proto::TellOwnDevices,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+        notices: &mut Notices,
+    ) -> Result<(), Error> {
+        let mut decision = tell.decision.clone().ok_or(Error::MalformedBundle)?;
+        if decision.kind() == proto::ContactDecisionKind::Accepted
+            && let Some(account) = &decision.account
+            && let Some(at) = position(candidate, &super::stored_name(account)?.person_id())
+        {
+            decision.linked_devices = candidate.persons[at].linked_devices.clone();
+        }
+        let Some(own) = own_account(candidate)? else {
+            return Ok(());
+        };
+        let mut devices = self.own_devices(candidate)?;
+        if !tell.only_member_id.is_empty() {
+            devices.retain(|device| device.as_bytes().as_slice() == tell.only_member_id);
+        }
+        let fan_out = FanOut {
+            id: &own_devices_id(&tell.note_id),
+            payload: device_note(&tell.note_id, proto::device_note::Body::Decision(decision)),
+            person: own.digest(),
+            devices,
+            conversation_id: "",
+            own_relay_urls: &tell.own_relay_urls,
+            must_reach_one: false,
+        };
+        self.stage_fan_out(fan_out, candidate, output, notices)
+    }
+
     pub(super) fn stage_fan_out(
         &self,
         fan_out: FanOut,

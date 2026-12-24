@@ -7,8 +7,9 @@
 use prost::Message;
 
 use super::{
-    MAX_CONTACT_CARD_BYTES, MAX_DIRECT_RELAY_URLS, MAX_RELAY_URL_BYTES, MAX_STABLE_ID_BYTES,
-    MEMBER_ID_BYTES, check_bytes, check_count, proto, validate_direct_application,
+    MAX_CONTACT_CARD_BYTES, MAX_DIRECT_RELAY_URLS, MAX_LINKED_DEVICES_BYTES, MAX_RELAY_URL_BYTES,
+    MAX_STABLE_ID_BYTES, MEMBER_ID_BYTES, check_bytes, check_count, proto,
+    validate_direct_application,
 };
 use crate::Error;
 use crate::attachment::AttachmentPointer;
@@ -17,7 +18,7 @@ use crate::identity::is_relay_url;
 use proto::client_command::Body;
 
 const PERSON_ID_BYTES: usize = 32;
-const MAX_NAME_BYTES: usize = 256;
+pub(super) const MAX_NAME_BYTES: usize = 256;
 /// Leaves room for what names each device's copy.
 const MAX_SHARED_ID_BYTES: usize = 96;
 /// The nonces of the code two devices show, and the commitment to one.
@@ -65,6 +66,7 @@ pub(super) fn validate_person_command(body: &Body) -> Result<(), Error> {
         Body::TellOwnDevices(tell) => {
             check_note_id(&tell.note_id)?;
             check_relays(&tell.own_relay_urls)?;
+            check_length(&tell.only_member_id, &[0, MEMBER_ID_BYTES])?;
             validate_decision(tell.decision.as_ref().ok_or(Error::MalformedBundle)?)
         }
         Body::TellDeviceOfHistory(tell) => {
@@ -142,13 +144,18 @@ fn validate_decision(decision: &proto::ContactDecision) -> Result<(), Error> {
     check_length(&decision.member_id, &[0, MEMBER_ID_BYTES]).map_err(|_| Error::MalformedBundle)?;
     check_bytes(decision.name.len(), MAX_NAME_BYTES, "contact name")?;
     check_bytes(
+        decision.linked_devices.len(),
+        MAX_LINKED_DEVICES_BYTES,
+        "linked device bytes",
+    )?;
+    check_bytes(
         decision.contact_card.len(),
         MAX_CONTACT_CARD_BYTES,
         "contact card bytes",
     )
 }
 
-fn check_note_id(id: &str) -> Result<(), Error> {
+pub(super) fn check_note_id(id: &str) -> Result<(), Error> {
     if id.is_empty() {
         return Err(Error::MalformedBundle);
     }
@@ -166,7 +173,7 @@ pub(super) fn check_relays(urls: &[String]) -> Result<(), Error> {
     }
 }
 
-fn check_length(id: &[u8], allowed: &[usize]) -> Result<(), Error> {
+pub(super) fn check_length(id: &[u8], allowed: &[usize]) -> Result<(), Error> {
     if allowed.contains(&id.len()) {
         Ok(())
     } else {
