@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 
-use super::{Edge, Link, LinkError, LinkedDevices, MAX_HELD_DEVICES};
-use super::{MAX_HELD_LINKS, MAX_REMOVED};
+use super::{DeviceGraph, Edge, Link, LinkError, LinkedDevices};
+use super::{MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_REMOVED};
 use crate::identity::{ContactCard, MemberId, Signature, SigningPublicKey, mailbox_address};
 use crate::wire::proto;
 
@@ -44,6 +44,7 @@ impl LinkedDevices {
         proto::LinkedDevices {
             first_device_key: self.first_key.to_vec(),
             links: self
+                .graph
                 .links
                 .iter()
                 .map(|(edge, link)| proto::DeviceLink {
@@ -54,6 +55,7 @@ impl LinkedDevices {
                 })
                 .collect(),
             removed: self
+                .graph
                 .removed
                 .iter()
                 .map(|(device, kept)| proto::RemovedDevice {
@@ -74,11 +76,16 @@ impl LinkedDevices {
     /// statement it could lead to a device whose card nobody has.
     pub(crate) fn verify(said: &proto::LinkedDevices) -> Result<Self, LinkError> {
         let read = Self::from_proto(said)?;
-        if read != read.clone().pruned() {
-            return Err(LinkError::Malformed("a link that no device needs"));
-        }
+        read.check_pruned()?;
         read.check_signatures()?;
         Ok(read)
+    }
+
+    pub(super) fn check_pruned(&self) -> Result<(), LinkError> {
+        if *self != self.clone().pruned() {
+            return Err(LinkError::Malformed("a link that no device needs"));
+        }
+        Ok(())
     }
 
     /// Reads what [`Self::verify`] accepted before it was stored.
@@ -88,22 +95,24 @@ impl LinkedDevices {
         Self::from_proto(&stored)
     }
 
-    fn keys(&self) -> BTreeMap<MemberId, &SigningPublicKey> {
-        self.links
+    pub(super) fn keys(&self) -> BTreeMap<MemberId, &SigningPublicKey> {
+        self.graph
+            .links
             .iter()
             .map(|(edge, link)| (edge.device, &link.device_key))
-            .chain([(self.first, &self.first_key)])
+            .chain([(self.first_device(), &self.first_key)])
             .collect()
     }
 
     pub(super) fn check_signatures(&self) -> Result<(), LinkError> {
         let keys = self.keys();
-        for (edge, link) in &self.links {
+        let first = self.first_device();
+        for (edge, link) in &self.graph.links {
             let linker = keys
                 .get(&edge.linked_by)
                 .ok_or(LinkError::Malformed("a link by a device that has none"))?;
-            let by_linker = link_transcript(&self.first, &edge.linked_by, &edge.device);
-            let by_device = consent_transcript(&self.first, &edge.linked_by, &edge.device);
+            let by_linker = link_transcript(&first, &edge.linked_by, &edge.device);
+            let by_device = consent_transcript(&first, &edge.linked_by, &edge.device);
             linker
                 .verify(&by_linker, &link.by_linker)
                 .and_then(|()| link.device_key.verify(&by_device, &link.by_device))
@@ -113,6 +122,13 @@ impl LinkedDevices {
     }
 
     fn from_proto(said: &proto::LinkedDevices) -> Result<Self, LinkError> {
+        let mut read = Self::read_links(said)?;
+        read.cards = read.read_cards(&said.contact_cards)?;
+        Ok(read)
+    }
+
+    /// Reads all but the contact cards.
+    pub(super) fn read_links(said: &proto::LinkedDevices) -> Result<Self, LinkError> {
         let malformed = LinkError::Malformed;
         if said.links.len() > MAX_HELD_LINKS
             || said.removed.len() > MAX_REMOVED
@@ -146,27 +162,15 @@ impl LinkedDevices {
             };
             in_order(&mut links, edge, link)?;
         }
-        let mut removed = BTreeMap::new();
-        for gone in &said.removed {
-            let kept: BTreeSet<_> = gone
-                .kept_member_ids
-                .iter()
-                .map(|kept| member(kept))
-                .collect::<Result<_, _>>()?;
-            if kept.len() != gone.kept_member_ids.len() || kept.len() > MAX_HELD_LINKS {
-                return Err(malformed("a kept device named twice, or too many"));
-            }
-            in_order(&mut removed, member(&gone.member_id)?, kept)?;
-        }
-        let mut read = Self {
+        Ok(Self {
             first_key,
-            first,
-            links,
-            removed,
+            graph: DeviceGraph {
+                first,
+                links,
+                removed: read_removed(&said.removed)?,
+            },
             cards: BTreeMap::new(),
-        };
-        read.cards = read.read_cards(&said.contact_cards)?;
-        Ok(read)
+        })
     }
 
     /// One card for each current device, which must route to that device's key.
@@ -194,8 +198,28 @@ impl LinkedDevices {
     }
 }
 
-fn member(bytes: &[u8]) -> Result<MemberId, LinkError> {
+pub(super) fn member(bytes: &[u8]) -> Result<MemberId, LinkError> {
     MemberId::from_bytes(bytes).map_err(|_| LinkError::Malformed("a member id is not valid"))
+}
+
+pub(super) fn read_removed(
+    said: &[proto::RemovedDevice],
+) -> Result<BTreeMap<MemberId, BTreeSet<MemberId>>, LinkError> {
+    let mut removed = BTreeMap::new();
+    for gone in said {
+        let kept: BTreeSet<_> = gone
+            .kept_member_ids
+            .iter()
+            .map(|kept| member(kept))
+            .collect::<Result<_, _>>()?;
+        if kept.len() != gone.kept_member_ids.len() || kept.len() > MAX_HELD_LINKS {
+            return Err(LinkError::Malformed(
+                "a kept device named twice, or too many",
+            ));
+        }
+        in_order(&mut removed, member(&gone.member_id)?, kept)?;
+    }
+    Ok(removed)
 }
 
 /// Adds the next entry of a list whose order the format fixes, so that one state

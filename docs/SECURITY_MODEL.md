@@ -212,7 +212,8 @@ encryption. Relays learn routing metadata but never plaintext.
   [design](design/linked-devices.md)). The Pigeon app does not use this yet.
   - The device that links another signs it with its own root key, and the new one signs that
     it agrees. No key is shared or copied. Each device tells its contacts in its own
-    encrypted chat which devices it knows of.
+    encrypted chat which devices it knows of, and signs that. So a contact can prove to
+    others what a device said, removals included.
   - The new device shows a QR code. One that the user has scans it and shows a code, which
     the user types on the new one and then confirms on the old one. Someone with a photo of
     the QR code can answer it, but the user then has no code to type.

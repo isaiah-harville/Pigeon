@@ -40,7 +40,7 @@ a stolen primary phone in WhatsApp, for any of the devices.
 [What an attacker can do](#what-an-attacker-can-do) says what follows.
 
 The root key keeps its Keychain class, `AfterFirstUnlockThisDeviceOnly`. It never
-syncs, is never copied, and signs two new kinds of bytes, each with its own domain
+syncs, is never copied, and signs three new kinds of bytes, each with its own domain
 string.
 
 ## Data shapes
@@ -79,10 +79,21 @@ layer takes it as it is. A client refuses to pin a directory with that name, and
 any directory list or vouched contact that uses it. A linked person's id can therefore
 never be a directory account's, and the reverse.
 
-**A statement is not signed as a whole.** It travels in the sender's own MLS chat, which
-already proves who sent it. Each device sends what it knows as its own word. A removal
-has no signature for the same reason: a client acts on it only because a current device
-says it, and a signature would let nobody do more or less.
+**The device that says a statement signs its digest** ([ADR 0024](../adr/0024-a-group-holds-linked-people-and-an-old-one-is-replaced.md)):
+
+```proto
+message SignedLinkedDevices {
+  LinkedDevices devices = 1;
+  bytes said_by = 2;
+  bytes signature = 3; // over "pigeon.linked-devices.word.v1" || said_by || digest
+}
+```
+
+The sender's MLS chat already proves who sent it, and a client still acts only because a
+current device said it. The signature is for groups, where an admin's app passes the statement on
+and each member checks it. A client keeps up to four such statements for each person, without the
+contact cards. The digest covers the first device, the links, and the removals. It is the one
+that contacts compare ([Lost statements](#lost-statements)).
 
 ### Which devices count
 

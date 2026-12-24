@@ -294,6 +294,9 @@ message StoredPerson {
   // Devices in linked_devices that this client does not count: they are blocked,
   // or belong to someone else.
   repeated bytes left_out = 12;
+  // Encoded SignedLinkedDevices, at most 4: what the person's devices said, for
+  // the groups the person is in. Without contact cards.
+  repeated bytes spoken_devices = 13;
 }
 
 message SeenDevice {

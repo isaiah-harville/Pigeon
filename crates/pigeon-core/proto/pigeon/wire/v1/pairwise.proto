@@ -60,7 +60,7 @@ message PairwisePayload {
     DirectApplication direct_application = 11;
     DeviceNote device_note = 12;
     // Read before the relationship with the sender is looked at.
-    LinkedDevices linked_devices = 14;
+    SignedLinkedDevices linked_devices = 14;
     LinkNote link_note = 15;
   }
   // Absent when the sender does not read linked devices, or the recipient is
@@ -272,7 +272,7 @@ message StoredPairwiseContact {
   int64 asked_at_ms = 24;
   // A payload in this chat said that the contact reads linked devices.
   bool reads_linked_devices = 25;
-  // An encoded LinkedDevices of the person the contact says it is, kept until
+  // An encoded SignedLinkedDevices of the person the contact says it is, kept until
   // the contact is one the user has a conversation with.
   bytes offered_linked_devices = 26;
   // When this contact was last told again of the own linked devices, because it
