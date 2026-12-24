@@ -146,6 +146,7 @@ nonisolated enum GroupStatusEvent: Equatable, Codable {
   case meshChanged(actor: Data, enabled: Bool)
   case relayChanged(actor: Data, relayURL: String)
   case dissolved(actor: Data)
+  /// `reason` is the client's English text. See `isAppTooOld`.
   case inviteeNotAdded(subject: Data, reason: String)
   /// A device of someone who is and stays a member.
   case deviceChanged(device: Data, joined: Bool)
@@ -201,4 +202,20 @@ nonisolated enum GroupDeliveryStatus: String, Equatable, Codable {
   case delivered
   case failed
   case expired
+}
+
+nonisolated extension GroupStatusEvent {
+  /// Someone could not be added because their app knows no groups that hold
+  /// people. The client says so only in words.
+  static func isAppTooOld(_ reason: String) -> Bool {
+    reason.contains("only knows groups of single devices")
+  }
+
+  /// Whoever is still out of `group` because of an app that is too old.
+  func inviteeWithOldApp(notIn group: ChatGroup) -> Data? {
+    guard case .inviteeNotAdded(let subject, let reason) = self, Self.isAppTooOld(reason),
+      !group.members.contains(subject)
+    else { return nil }
+    return subject
+  }
 }

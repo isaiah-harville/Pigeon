@@ -97,4 +97,20 @@ extension SessionEngineTests {
     alice.manager.unblockGroupMember(stranger)
     XCTAssertFalse(alice.manager.isBlocked(stranger))
   }
+
+  func testANewGroupIsOfferedOnlyForAnAppThatIsTooOldAndOnlyWhileTheyAreOut() async throws {
+    let alice = try await makeFixture()
+    let tooOld = GroupStatusEvent.inviteeNotAdded(
+      subject: Self.id(3), reason: "this member's app only knows groups of single devices, or")
+    let other = GroupStatusEvent.inviteeNotAdded(subject: Self.id(3), reason: "the group is full")
+    let without = Self.group(people: [Self.member(.owner, [Self.id(1)])])
+    let with = Self.group(
+      people: [Self.member(.owner, [Self.id(1)]), Self.member(.member, [Self.id(3)])])
+
+    XCTAssertEqual(tooOld.inviteeWithOldApp(notIn: without), Self.id(3))
+    XCTAssertNil(tooOld.inviteeWithOldApp(notIn: with))
+    XCTAssertNil(other.inviteeWithOldApp(notIn: without))
+    XCTAssertFalse(alice.manager.groupStatusText(tooOld).contains("single devices"))
+    XCTAssertTrue(alice.manager.groupStatusText(other).contains("the group is full"))
+  }
 }

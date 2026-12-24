@@ -19,6 +19,9 @@ extension SessionManager {
       return "\(groupMemberName(actor)) turned local mesh \(enabled ? "on" : "off")"
     case .relayChanged(let actor, _): return "\(groupMemberName(actor)) changed the group relay"
     case .dissolved(let actor): return "\(groupMemberName(actor)) dissolved the group"
+    case .inviteeNotAdded(let subject, let reason) where GroupStatusEvent.isAppTooOld(reason):
+      return
+        "\(groupMemberName(subject)) could not be added. Their Pigeon is too old for this group."
     case .inviteeNotAdded(let subject, let reason):
       return "\(groupMemberName(subject)) could not be added: \(reason)"
     case .deviceChanged(let device, let joined):

@@ -177,7 +177,7 @@ extension GroupChatView {
       DeletedForEveryoneBubble(mine: entry.mine)
 
     case .status(let status):
-      ChatTimelineMarker(text: session.groupStatusText(status))
+      GroupStatusLine(status: status, group: group)
 
     case .securityWarning(let code, let evidenceID):
       GroupSecurityWarning(
