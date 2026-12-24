@@ -30,6 +30,9 @@ final class SessionManager {
   /// Whether this app offers to link devices.
   @ObservationIgnored var linksDevices = DeviceLinking.isOn
   @ObservationIgnored weak var linkFlow: LinkFlow?
+  var oldMessages = OldMessages()
+  @ObservationIgnored var hasUnshownOldMessages = false
+  @ObservationIgnored var oldMessagesReader: Task<Void, Never>?
   var conversationSettings = ConversationSettingsBook()
   var myName: String = ""
   var log: [String] = []

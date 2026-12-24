@@ -5,4 +5,6 @@ enum DeviceSetup: String {
 
   case done
   case link
+  /// The device is linked, and the user may want their old messages on it.
+  case oldMessages
 }

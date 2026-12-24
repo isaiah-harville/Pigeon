@@ -328,13 +328,18 @@ extension LiveRelayTests {
     }
   }
 
-  func launch(_ name: String) async throws -> SessionManager {
+  func launch(_ name: String) async throws -> SessionManager { try await launch(name) { _ in } }
+
+  func launch(
+    _ name: String, prepare: (SessionManager) -> Void
+  ) async throws -> SessionManager {
     let seed = randomSeed()
     let manager = liveSession(
       identity: try IdentityManager(store: InMemoryKeyStore(seed: seed)), scopedKeySeed: seed)
     let store = EncryptedStore(
       key: SymmetricKey(size: .bits256), fileName: "live-\(name)-\(UUID().uuidString).store")
     stores.append(store)
+    prepare(manager)
     try await manager.attachStore(store)
     manager.setMyName(name)
     manager.setAppActive(true)

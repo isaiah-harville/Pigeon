@@ -47,11 +47,7 @@ struct LinkStepView: View {
       title: "Type this code on your other device",
       text: "Type it only on the device whose QR code was just scanned."
     ) {
-      Text(code)
-        .font(.largeTitle.monospacedDigit().bold())
-        .minimumScaleFactor(0.5)
-        .lineLimit(1)
-        .accessibilityLabel(code.map(String.init).joined(separator: " "))
+      DeviceCodeText(code: code)
     }
   }
 
@@ -108,7 +104,7 @@ struct LinkStepView: View {
       text: flow.side == .new
         ? "Your contacts come to this device now. New messages arrive on all your devices."
         : "“\(name)” gets your contacts and new messages. Your contacts see that you added a "
-          + "device."
+          + "device. If it asks for your old messages, Pigeon tells you here."
     ) {
       Button(action: onDone) {
         Text(flow.side == .new ? "Continue" : "Done").frame(maxWidth: .infinity)

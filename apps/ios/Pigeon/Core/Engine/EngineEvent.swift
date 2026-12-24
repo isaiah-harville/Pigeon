@@ -15,6 +15,8 @@ nonisolated enum EngineEvent {
   /// Someone's devices changed, or one of them missed something.
   case devices(DeviceNotice, chat: Data, eventID: String)
   case ownDevice(OwnDeviceEvent)
+  /// Old messages from another of the user's devices are in history.
+  case oldMessagesArrived
   /// Nothing the app records. It is acknowledged and forgotten.
   case ignored
 
@@ -50,6 +52,8 @@ nonisolated enum EngineEvent {
       .devices(.messagesMissed(count: count), chat: member(contact.conversationId), eventID: id)
     case .ownDevice(let device, let chat, let action):
       .ownDevice(OwnDeviceEvent(device: member(device), chat: member(chat), action: action))
+    case .historyTransferred(let transfer) where transfer.direction == .receiving:
+      .oldMessagesArrived
     default: .ignored
     }
   }

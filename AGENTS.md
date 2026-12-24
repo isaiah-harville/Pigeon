@@ -197,7 +197,8 @@ App `Core/`:
   (APNs registration).
 - `Core/Diagnostics/` — `DiagnosticEvent`.
 - `Core/Linking/` — the user's own devices: `DeviceLinking` (the switch), `LinkFlow`
-  (linking one device to another), and `DeviceSetup` (what a new device still asks).
+  (linking one device to another), `DeviceSetup` (what a new device still asks), and
+  `OldMessages` (sending old messages to a linked device).
 - `Core/Links/` — link detection (`MessageLinks`, `LinkHost`), Pigeon's own
   links (`PigeonLink`), and the sender's bounded preview fetch
   (`LinkPreviewFetcher`, `LinkPreviewMetadata`, `LinkPreviewDraft`).

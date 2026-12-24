@@ -247,18 +247,21 @@ production.
 
 ## Unit 3: linking and removing devices
 
-The linking API is being built on `feat/link-devices`, and its calls are open. These are the
-screens, not the calls:
+The app has these screens, and `DeviceLinking.isOn` keeps them hidden until groups can take out
+a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes the calls.
 
 - **Your devices**, a list in Devices and history: this device first, each with its name
   and when this phone first saw it, because the SDK knows no date.
-- **Link a device.** The new device shows a QR code after "I already use Pigeon" in
-  onboarding. The old one scans it, names what it is about to allow, and asks for Face ID.
-  A device the user already holds makes the decision.
-- **Old messages.** After linking, the old device asks "Send old messages to this
-  device?" and both show a code to compare. One approval sends up to 256 MiB, and a file only
-  while a relay still has it, at most 30 days. The app says so. With iCloud history on, the
-  new device gets them from there and the app does not ask.
+- **Link a device.** After "I already use Pigeon" the app asks "Will you keep using your old
+  phone?" and then links or moves, because a linked phone can't take a move. The new device
+  shows a QR code before any contact is added. The old one scans it on a screen of its own and
+  shows a code, which the user types on the new one. The old one then names what it is about to
+  allow and asks for Face ID. A device without a camera shows the QR code instead. A device the
+  user already holds makes the decision.
+- **Old messages.** The step after linking offers iCloud, if the build has it, and "Get Them
+  from My Other Device". Only the second makes the old device ask "Send old messages to this
+  device?", with a code on both to compare and Face ID to approve. One approval sends up to
+  256 MiB, and a file only while a relay still has it, at most 30 days. The app says so.
 - **Remove a device.** One confirmation that says what happens: contacts stop sending to it,
   and it keeps what it already has. The devices that it linked go too, unless the user keeps
   them. A group that it owns can't drop it, and the app says so before and after. The app then
