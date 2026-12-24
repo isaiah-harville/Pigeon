@@ -9,13 +9,17 @@ struct CreateGroupView: View {
   @State private var selectedRelay: URL?
   @State private var isCreating = false
   @State private var errorMessage: String?
+  private let missing: [String]
+
+  init(draft: NewGroupDraft?) {
+    _name = State(initialValue: draft?.name ?? "")
+    _selectedMemberIDs = State(initialValue: draft?.members ?? [])
+    missing = draft?.missing ?? []
+  }
 
   private var eligibleContacts: [Contact] {
     session.contacts
-      .filter { contact in
-        contact.requestState == .none && contact.hasOpenChat
-          && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
-      }
+      .filter(session.canStartGroup)
       .sorted { first, second in
         first.displayName.localizedCaseInsensitiveCompare(second.displayName)
           == .orderedAscending
@@ -64,6 +68,11 @@ struct CreateGroupView: View {
   @ViewBuilder
   private var peopleSection: some View {
     Section("People") {
+      if !missing.isEmpty {
+        ProblemText(
+          "\(missing.formatted()) can't be added yet. Start a chat with them first, or send them "
+            + "an invite link.")
+      }
       if eligibleContacts.isEmpty {
         ContentUnavailableView(
           "No contacts selected",

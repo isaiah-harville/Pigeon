@@ -20,6 +20,12 @@ extension SessionManager {
     return link
   }
 
+  /// The links that this device made. The user's other devices have their own.
+  func inviteLinks(to group: ChatGroup) -> [GroupInviteLink] {
+    groupInvites.filter { $0.groupId == group.groupID.hexEncoded }
+      .compactMap { GroupInviteLink(scanned: $0.link) }
+  }
+
   func revokeGroupInvite(_ link: GroupInviteLink) throws {
     try requireEngine().revokeInvite(link: address(link))
     absorbEngineEvents()
