@@ -50,6 +50,7 @@ final class CloudHistory {
   private(set) var settings = Settings()
   private(set) var isSyncing = false
   var problem: Problem?
+  var recovery: RecoveryStatus?
   /// Nil when no file is waiting.
   var files: FileProgress?
   /// Files that this phone cannot read, or that history no longer lists.
@@ -97,6 +98,7 @@ final class CloudHistory {
   func start(_ engine: any MessagingClientProtocol, in session: SessionManager) {
     self.session = session
     client = engine as? MessagingClient
+    followRecovery()
     accountChanges = Task { [weak self] in
       let changes = NotificationCenter.default.notifications(named: HistoryCloud.accountChanged)
       for await _ in changes { self?.resume() }
@@ -164,6 +166,8 @@ extension CloudHistory {
     let mayHoldCopy = settings.mayHoldCopy && problem != .erased
     guard save({ $0.become(.off, mayHoldCopy: mayHoldCopy) }) else { return }
     problem = nil
+    files = nil
+    recovery = nil
     leaveCloud()
   }
 
@@ -257,6 +261,7 @@ extension CloudHistory {
   }
 
   private func settle(_ state: HistorySyncState) -> Bool {
+    followRecovery()
     switch state {
     case .current:
       problem = nil
@@ -292,6 +297,8 @@ extension CloudHistory {
         try await client.emptyHistoryStore()
         guard mode == .deleting, save({ $0 = Settings() }) else { return }
         problem = nil
+        files = nil
+        recovery = nil
         leaveCloud()
       } catch MessagingError.Closed {
         if self.client !== client { Task { await finishDeleting() } }
@@ -370,5 +377,17 @@ extension CloudHistory {
     }
     settings = next
     return true
+  }
+}
+
+extension SessionManager {
+  /// Clean Slate erases the phone only after this, because the phone is what
+  /// knows that a deletion is not finished.
+  func deleteHistoryFromICloud() async throws {
+    guard let cloudHistory else { return }
+    await cloudHistory.deleteCopy()
+    guard cloudHistory.mode == .off, !cloudHistory.settings.mayHoldCopy else {
+      throw CleanSlateError.notDeletedFromICloud
+    }
   }
 }

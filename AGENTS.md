@@ -205,6 +205,7 @@ App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`,
 `BlockedContactsView`), `Chat/` (`ChatView`), `Contacts/` (`AddContactView` =
 scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 `QRScanner`, `QRCode`), `Groups/` (create, settings, invite links, joining),
+`History/` (`DevicesAndHistoryView`, `RecoveryKeyView`),
 `Components/`.
 
 `crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys

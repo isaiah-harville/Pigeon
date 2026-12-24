@@ -135,6 +135,11 @@ file, and compare a random mix of chats before and after. Fixtures that released
 
 ## Unit 2: iCloud history and the recovery key
 
+**Built, and hidden until the portal work below is done.** The entry in the menu shows only
+in a build whose `Info.plist` names the CloudKit container, and a check keeps that name and
+the entitlement together. A [draft for the privacy policy](icloud-history-privacy-draft.md)
+waits for the maintainer.
+
 ### Settings
 
 One new screen, **Menu > Devices and history**. Everything is off until the user turns
@@ -149,7 +154,11 @@ it on.
 - **Last synced**, and one line when something is wrong.
 
 The first sync also gives history a copy of each photo and file on the phone. The app says
-how large that is before it starts.
+how large that is before it starts. Each copy takes the same space on the phone once more.
+Files follow the messages, 20 at a time, and stop while less than 500 MB would stay free.
+
+The switch is saved on the phone before anything else happens. "Off" shuts the store at once,
+also in the middle of a sync. A deletion that was cut short goes on at the next launch.
 
 ### A new phone
 
@@ -182,7 +191,8 @@ The app asks two things apart: **stop syncing**, which leaves the copy in iCloud
 user's other devices, and **delete from iCloud**, which deletes it for all of them and
 keeps what is on this phone. The SDK today deletes the store only with all history, here
 too. Unit 2 adds a call that empties the store alone. Clean Slate asks the second
-question as well.
+question as well, and deletes from iCloud first: if that fails, it erases nothing, because
+the phone is what knows that a deletion is not finished.
 
 ### Where the backup lives
 
@@ -211,10 +221,10 @@ under a recovery key would need a server that Pigeon does not have.
 | Sync a message, a file, and a recovery key once in a development build, so that CloudKit makes the three record types | **Maintainer**, on a phone signed in to iCloud |
 | [Deploy the schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) to production, and check that all three types are there | **Maintainer**, CloudKit Console |
 | The [two-device checklist](../pigeon-client/icloud-history.md#check-it-on-two-devices), then again with TestFlight | **Maintainer**, two devices |
-| Privacy policy: what goes to iCloud, that it is off by default and sealed, what Apple can still see, and how to delete it | Unit 2 drafts, **maintainer** publishes |
+| Privacy policy: what goes to iCloud, that it is off by default and sealed, what Apple can still see, and how to delete it | [Unit 2 drafts](icloud-history-privacy-draft.md), **maintainer** publishes |
 | [App privacy answers](https://developer.apple.com/app-store/app-privacy-details/). Apple counts data as collected when the developer or a partner can reach it for longer than it takes to serve the request. We can reach neither the private database nor the key, so the answers likely stay as they are | **Maintainer** decides, App Store Connect |
 | Encryption questionnaire for that build | **Maintainer**, App Store Connect |
-| `app-stays-off-icloud` in `xfmt.toml` becomes a check that only one file of the app names `PigeonCloudHistory`; `AGENTS.md` and `SECURITY_MODEL.md` §5.12 follow | Unit 2 |
+| `one-door-to-icloud` in `xfmt.toml` lets only one file of the app name `PigeonCloudHistory` | Unit 2, done |
 
 Never rename the container or a record type after release: CloudKit cannot delete either from
 production.

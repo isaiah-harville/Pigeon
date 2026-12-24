@@ -145,6 +145,7 @@ final class CloudPhone {
   let cloud: FakeCloud
   let keys: FakeCloudKeys
   let store: EncryptedStore
+  private var running: SessionManager?
   var quiet: Duration = .seconds(3_600)
   private let seed = randomSeed()
   private let directory = FileManager.default.temporaryDirectory
@@ -177,6 +178,7 @@ final class CloudPhone {
   func launch() async throws -> SessionManager {
     let session = try locked()
     try await session.attachStore(store)
+    running = session
     return session
   }
 
