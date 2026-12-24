@@ -29,6 +29,9 @@ nonisolated extension ChatGroup {
   var isReplaced: Bool { upgrade?.step == .upgraded }
   var isBeingReplaced: Bool { upgrade?.step == .started && !dissolved }
   var canBeUpgraded: Bool { upgrade?.step == .ready && !dissolved }
+  /// Whether another of the owner's devices can leave the owner behind. An upgrade
+  /// that the owner began can be started again here once the owner is removed.
+  var canLeaveOwnerBehind: Bool { canBeUpgraded || isBeingReplaced }
   var isClosed: Bool { dissolved || isReplaced }
 
   /// The group that this one took the place of.

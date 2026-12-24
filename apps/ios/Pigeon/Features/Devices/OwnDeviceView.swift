@@ -72,8 +72,8 @@ struct OwnDeviceView: View {
   }
 
   private var ownedGroupsSection: some View {
-    let upgradable = ownedGroups.filter(\.canBeUpgraded)
-    let stuck = ownedGroups.filter { !$0.canBeUpgraded }
+    let upgradable = ownedGroups.filter(\.canLeaveOwnerBehind)
+    let stuck = ownedGroups.filter { !$0.canLeaveOwnerBehind }
     return Section {
       if !upgradable.isEmpty {
         ProblemText(
