@@ -44,6 +44,7 @@ nav = [
     { "Keep history in iCloud" = "pigeon-client/icloud-history.md" },
     { "Trust levels" = "pigeon-client/trust.md" },
     { "Several devices per account" = "pigeon-client/directory.md" },
+    { "Several devices without accounts" = "pigeon-client/linked-devices.md" },
   ] },
   { "pigeon-core" = [
     { "Overview" = "pigeon-core/index.md" },

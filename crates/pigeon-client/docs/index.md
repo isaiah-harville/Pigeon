@@ -47,7 +47,8 @@ Your app owns:
 - **Relay URLs.** Run your own relay ([Host a relay](../host-a-relay.md)) or use
   one you trust to stay up. A relay sees ciphertext and mailbox addresses only.
 - **Contact exchange.** Show the user's card as a QR code or a link, or vouch
-  for contacts from your own account system ([trust levels](trust.md)), and for [people with several devices](directory.md).
+  for contacts from your own account system ([trust levels](trust.md)), and for [people with several devices](directory.md). Without accounts,
+  users [link their devices](linked-devices.md).
 - **All user interface,** including the trust level on every contact.
 
 ## What it speaks

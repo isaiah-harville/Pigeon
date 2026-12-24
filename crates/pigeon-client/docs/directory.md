@@ -6,6 +6,8 @@ gives the lists to the client. The client then does the rest: messages go to
 every device, groups hold every device, and a chat shows when a device that it knows of
 comes or goes.
 
+If your app has no accounts, users can [link their devices](linked-devices.md) themselves.
+
 This guide covers your server, your app in Swift, Python, or Rust, and what to do when
 a phone or a key is lost. The code comes from tests that run in this repository.
 

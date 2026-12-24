@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Several devices for one user in an app that has no accounts. The new device
+//! shows a QR code, one that the user already has scans it, and the two agree
+//! with a code that the user types.
+
+use pigeon_client::client;
+use pigeon_core::MemberId;
+
+use super::{MessagingClient, MessagingError};
+
+/// What a new device shows as a QR code.
+#[derive(uniffi::Record, Clone, PartialEq, Eq)]
+pub struct LinkOffer {
+    /// Whoever sees it can try to link this device, so show it on the screen
+    /// only, and never log, copy, or send it.
+    pub text: String,
+    pub expires_at_ms: i64,
+}
+
+/// Where linking stands on this device.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct PendingLink {
+    /// The other device's member id, or absent while nobody scanned this one's
+    /// code.
+    pub device: Option<String>,
+    /// What the other device says it is called. Anyone can choose it, so say
+    /// that it is a claim.
+    pub name: String,
+    pub step: LinkStep,
+    /// When the link ends unless it is done.
+    pub expires_at_ms: i64,
+}
+
+#[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
+pub enum LinkStep {
+    /// The other device has not answered yet.
+    Connecting,
+    /// On the device the user had: show this code, and ask them to type it on
+    /// the new one.
+    ShowCode { code: String },
+    /// On the new device: ask for the code, for `enter_link_code`.
+    EnterCode,
+    /// On the device the user had: ask whether to link the other one, for
+    /// `confirm_link`.
+    Confirm,
+    /// On the new device: the other one asks its user to confirm.
+    Finishing,
+}
+
+/// One of this user's devices.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct LinkedDevice {
+    /// Its member id.
+    pub device: String,
+    /// The display name the device was given.
+    pub name: String,
+    /// The device that linked it, or absent for the first one. That one may
+    /// have been removed since.
+    pub linked_by: Option<String>,
+    pub is_this_device: bool,
+}
+
+/// What removing a device did, and what it could not do.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct Unlinked {
+    /// The devices that were removed, the one asked for included.
+    pub devices: Vec<String>,
+    /// Groups that one of them stays in because no device of the user's can
+    /// take it out. If it owns the group, nobody can, so suggest a new group.
+    /// Otherwise another admin's app takes it out once it hears.
+    pub still_in_groups: Vec<String>,
+    /// Contacts, by member id, whose app never said that it reads linked
+    /// devices, because it is older or has not written since. It may go on
+    /// writing to a removed device, so name them to the user.
+    pub not_told: Vec<String>,
+}
+
+#[uniffi::export]
+impl MessagingClient {
+    /// Shows people who linked their devices as one person, and allows linking
+    /// here. Call it only if your app shows `DevicesChanged`: a contact can add
+    /// a device at any time, and the user must see it. Without it a contact's
+    /// new device is a contact of its own. It stays on from then, so that this
+    /// client goes on hearing which devices were removed. Calling it again does
+    /// nothing.
+    pub fn read_linked_devices(&self) -> Result<(), MessagingError> {
+        self.change(client::Client::read_linked_devices)
+    }
+
+    /// Starts linking this new device to one the user already has. Show the
+    /// text as a QR code. It works once, for five minutes, and calling this
+    /// again replaces it. Refused for a device that has an account, is linked
+    /// already, or was removed.
+    pub fn offer_link(&self) -> Result<LinkOffer, MessagingError> {
+        self.change(|client| {
+            let offer = client.offer_link()?;
+            Ok(LinkOffer {
+                text: offer.text,
+                expires_at_ms: offer.expires_at_ms,
+            })
+        })
+    }
+
+    /// Starts linking the new device whose QR code says `scanned`. Call it on a
+    /// device the user already has. Nothing is linked before `confirm_link`. It
+    /// ends a link that was under way.
+    pub fn scan_link(&self, scanned: String) -> Result<(), MessagingError> {
+        self.change(|client| client.scan_link(&scanned))
+    }
+
+    /// Where linking stands, or absent when no device is being linked here. Ask
+    /// again each time you have read the events. Once it is absent,
+    /// `linked_devices` says whether the link worked.
+    pub fn pending_link(&self) -> Result<Option<PendingLink>, MessagingError> {
+        self.change(|client| Ok(client.pending_link()?.map(Into::into)))
+    }
+
+    /// Takes the code that the other device shows, on the new one. After three
+    /// wrong ones the link is over. With the right one this device agrees to be
+    /// one of that person's, and never joins another person after that.
+    pub fn enter_link_code(&self, code: String) -> Result<(), MessagingError> {
+        self.change(|client| client.enter_link_code(&code))
+    }
+
+    /// The user confirmed that `device`, which `pending_link` named, is theirs.
+    /// It becomes one of their devices, and every contact is told. Ask for the
+    /// passcode or biometrics first. Refused before the code was typed on the
+    /// new device.
+    pub fn confirm_link(&self, device: String) -> Result<(), MessagingError> {
+        let device = member(&device)?;
+        self.change(|client| client.confirm_link(&device))
+    }
+
+    /// Ends the link that is under way, on either device, and tells the other
+    /// one. Does nothing when there is none.
+    pub fn cancel_link(&self) -> Result<(), MessagingError> {
+        self.change(client::Client::cancel_link)
+    }
+
+    /// This user's devices, oldest first. Empty when this device is linked to
+    /// no other, also after it was removed.
+    pub fn linked_devices(&self) -> Result<Vec<LinkedDevice>, MessagingError> {
+        self.read(|client| {
+            let devices = client.linked_devices()?.into_iter();
+            Ok(devices.map(Into::into).collect())
+        })
+    }
+
+    /// Removes `device` from this user's devices for good, for a lost phone or
+    /// one the user gives away. It can be this device. What `device` linked, and
+    /// what those linked, goes with it, except for `keep`: a thief may have
+    /// linked one, so ask which of them are still the user's. Contacts stop
+    /// writing to a removed device once they hear.
+    pub fn unlink_device(
+        &self,
+        device: String,
+        keep: Vec<String>,
+    ) -> Result<Unlinked, MessagingError> {
+        let device = member(&device)?;
+        let keep = keep
+            .iter()
+            .map(|id| member(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.change(|client| Ok(client.unlink_device(&device, &keep)?.into()))
+    }
+}
+
+pub(super) fn member(id: &str) -> Result<MemberId, MessagingError> {
+    hex::decode(id)
+        .ok()
+        .and_then(|bytes| MemberId::from_bytes(&bytes).ok())
+        .ok_or_else(|| MessagingError::Invalid {
+            message: "a device is named by its member id, 96 hex digits".into(),
+        })
+}
+
+pub(super) fn hex_id(id: &MemberId) -> String {
+    hex::encode(id.as_bytes())
+}
+
+impl From<client::PendingLink> for PendingLink {
+    fn from(pending: client::PendingLink) -> Self {
+        Self {
+            device: pending.device.as_ref().map(hex_id),
+            name: pending.name,
+            step: match pending.step {
+                client::LinkStep::Connecting => LinkStep::Connecting,
+                client::LinkStep::ShowCode(code) => LinkStep::ShowCode { code },
+                client::LinkStep::EnterCode => LinkStep::EnterCode,
+                client::LinkStep::Confirm => LinkStep::Confirm,
+                client::LinkStep::Finishing => LinkStep::Finishing,
+            },
+            expires_at_ms: pending.expires_at_ms,
+        }
+    }
+}
+
+impl From<client::LinkedDevice> for LinkedDevice {
+    fn from(device: client::LinkedDevice) -> Self {
+        Self {
+            device: hex_id(&device.device),
+            name: device.name,
+            linked_by: device.linked_by.as_ref().map(hex_id),
+            is_this_device: device.is_this_device,
+        }
+    }
+}
+
+impl From<client::Unlinked> for Unlinked {
+    fn from(unlinked: client::Unlinked) -> Self {
+        Self {
+            devices: unlinked.devices.iter().map(hex_id).collect(),
+            still_in_groups: unlinked.still_in_groups,
+            not_told: unlinked.not_told.iter().map(hex_id).collect(),
+        }
+    }
+}

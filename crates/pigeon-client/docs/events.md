@@ -120,7 +120,8 @@ change what another of theirs sent. In `GroupCreated` and `GroupChanged`, `owner
 
 ## People with several devices
 
-These arrive only when your app [gives the client device lists](directory.md).
+These arrive only when your app [gives the client device lists](directory.md), or when
+someone [linked their devices](linked-devices.md).
 Each is a `PersonEvent` inside `EventBody::Person`.
 
 | `PersonEvent` | What to do |

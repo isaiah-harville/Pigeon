@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+import Foundation
+import PigeonClientSDK
+import XCTest
+
+// --8<-- [start:step]
+/// What to show on either device. Read it when the screen opens, each time you have
+/// read the events, and after your own calls.
+func linkPrompt(on client: MessagingClient) throws -> String? {
+  guard let link = try client.pendingLink() else { return nil }
+  switch link.step {
+  case .connecting: return "Connecting…"
+  case .showCode(let code): return "Type \(code) on the new device"
+  case .enterCode: return "Type the code that your other device shows"
+  case .confirm: return "Link the device that calls itself \(link.name)?"
+  case .finishing: return "Confirm on your other device"
+  }
+}
+
+/// Whether the link worked, once `pendingLink` is empty on the new device.
+func isLinked(_ client: MessagingClient) throws -> Bool {
+  try client.linkedDevices().contains { $0.isThisDevice }
+}
+// --8<-- [end:step]
+
+// --8<-- [start:confirm]
+/// Called when the user tapped Link and passed Face ID or typed their passcode.
+func confirm(_ link: PendingLink, on client: MessagingClient) throws {
+  guard link.step == .confirm, let device = link.device else { return }
+  try client.confirmLink(device: device)
+}
+// --8<-- [end:confirm]
+
+// --8<-- [start:remove]
+/// The devices that `device` linked itself, to ask which are still the user's.
+func linked(by device: LinkedDevice, on client: MessagingClient) throws -> [LinkedDevice] {
+  try client.linkedDevices().filter { $0.linkedBy == device.device }
+}
+
+/// Removes a lost device, and returns what to tell the user.
+func remove(_ device: LinkedDevice, keeping kept: [LinkedDevice], on client: MessagingClient)
+  throws -> [String]
+{
+  let done = try client.unlinkDevice(device: device.device, keep: kept.map(\.device))
+  let names = try client.contacts().filter { done.notTold.contains($0.memberId) }.map(\.name)
+  let groups = try client.groups().filter { done.stillInGroups.contains($0.groupId) }.map(\.name)
+  return names.map { "\($0) may still write to the removed device" }
+    + groups.map { "The removed device can still read \($0)" }
+}
+// --8<-- [end:remove]
+
+final class LiveLinkingTests: XCTestCase {
+  private static let ownDevices: Duration = .seconds(300)
+
+  func testALinkedDeviceGetsMessagesUntilItIsRemoved() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let relay = environment["PIGEON_SDK_RELAY_URL"],
+      let relayCA = environment["PIGEON_SDK_RELAY_CA"]
+    else {
+      throw XCTSkip("set PIGEON_SDK_RELAY_URL and PIGEON_SDK_RELAY_CA; scripts/e2e.sh --swift does")
+    }
+    let home = try temporaryHome()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let host = { (name: String) async throws -> Host in
+      let host = try Host(name: name, home: home, relays: [relay], relayCA: relayCA)
+      try host.client.readLinkedDevices()
+      try await host.goOnline()
+      return host
+    }
+    let ada = try await host("Ada")
+    let phone = try await host("Bob")
+    let tablet = try await host("Bob's tablet")
+    _ = try ada.client.addContact(card: phone.client.cardQrPayload(), mutual: true)
+    _ = try phone.client.addContact(card: ada.client.cardQrPayload(), mutual: true)
+    _ = try ada.client.sendText(memberId: phone.memberId, text: "one device")
+    try await expectMessage("one device", on: phone)
+
+    try await link(tablet, to: phone)
+    XCTAssertEqual(try phone.client.linkedDevices().map(\.name), ["Bob", "Bob's tablet"])
+    let phoneId = phone.memberId
+    try await ada.waitUntil("Bob's second device", within: Self.ownDevices) {
+      try Self.drain([ada, phone, tablet])
+      return try ada.client.contacts().count == 2
+    }
+    let bob = try XCTUnwrap(ada.client.contacts().first { $0.memberId == phoneId })
+    let person = try XCTUnwrap(ada.client.person(personId: bob.conversationId))
+    XCTAssertEqual(person.devices.map(\.memberId), [phoneId, tablet.memberId])
+    XCTAssertFalse(person.isVerified)
+    XCTAssertNil(person.account)
+
+    _ = try ada.client.sendText(memberId: phoneId, text: "two devices")
+    for device in [phone, tablet] { try await expectMessage("two devices", on: device) }
+
+    let lost = try XCTUnwrap(phone.client.linkedDevices().last)
+    XCTAssertTrue(try linked(by: lost, on: phone.client).isEmpty)
+    XCTAssertEqual(try remove(lost, keeping: [], on: phone.client), [])
+    try await ada.waitUntil("the removal", within: Self.ownDevices) {
+      try Self.drain([ada, phone, tablet])
+      return try ada.client.person(personId: bob.conversationId)?.devices.count == 1
+    }
+    _ = try ada.client.sendText(memberId: phoneId, text: "one again")
+    try await expectMessage("one again", on: phone)
+    XCTAssertEqual(try tablet.recordedCount { Self.isMessage($0, "one again") }, 0)
+  }
+
+  private func link(_ new: Host, to old: Host) async throws {
+    let offer = try new.client.offerLink()
+    try old.client.scanLink(scanned: offer.text)
+    let code = try await step(of: old, whileRunning: new) { step in
+      guard case .showCode(let code) = step else { return nil }
+      return code
+    }
+    _ = try await step(of: new, whileRunning: old) { $0 == .enterCode ? "" : nil }
+    XCTAssertEqual(try linkPrompt(on: old.client), "Type \(code) on the new device")
+    XCTAssertThrowsError(try new.client.enterLinkCode(code: "1111 1111 1111"))
+    try new.client.enterLinkCode(code: code)
+    _ = try await step(of: old, whileRunning: new) { $0 == .confirm ? "" : nil }
+    try confirm(try XCTUnwrap(old.client.pendingLink()), on: old.client)
+    try await new.waitUntil("the link", within: Self.ownDevices) {
+      try Self.drain([new, old])
+      return try isLinked(new.client)
+    }
+  }
+
+  private func step(
+    of host: Host, whileRunning other: Host, _ wanted: @escaping @Sendable (LinkStep) -> String?
+  ) async throws -> String {
+    try await host.waitUntil("the next step", within: Self.ownDevices) {
+      try Self.drain([host, other])
+      return try host.client.pendingLink().flatMap { wanted($0.step) } != nil
+    }
+    return try XCTUnwrap(host.client.pendingLink().flatMap { wanted($0.step) })
+  }
+
+  private static func drain(_ hosts: [Host]) throws {
+    for host in hosts { _ = try host.recordedCount { _ in false } }
+  }
+
+  private func expectMessage(_ text: String, on host: Host) async throws {
+    try await host.expect(text, within: Self.ownDevices) { Self.isMessage($0, text) }
+  }
+
+  private static func isMessage(_ body: EventBody, _ text: String) -> Bool {
+    guard case .message(_, _, let got, _, _, _, _, _) = body else { return false }
+    return got == text
+  }
+}

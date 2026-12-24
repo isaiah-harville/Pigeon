@@ -1,0 +1,187 @@
+# Link devices without accounts
+
+If your app has no accounts, a user can still chat from several devices as one person.
+They scan a QR code on the new device with a device they already have. Contacts and
+new messages then reach both.
+
+If your app has accounts and a server, use [signed device lists](directory.md) instead. A
+device cannot do both: one that has an account is refused here, and a linked one gets no
+account.
+
+The code comes from tests that run in this repository. In Rust, `Client` has the same
+calls, and takes and returns a `MemberId` where the packages use text.
+
+## What you ask users to trust
+
+Each of the user's devices can link another, and can remove any other. No server takes
+part, and there is no main device.
+
+- **Whoever holds an unlocked device of the user can link one of their own**, and can remove
+  the user's other devices. Ask for the passcode or biometrics before `confirmLink` and
+  `unlinkDevice`. Your app must do this. The client cannot.
+- **A user can be talked into linking a stranger's device.** They would scan a code that
+  the stranger sent, and confirm. Say in the prompt that the device will read new messages.
+- A relay or a contact cannot add a device, and cannot remove one.
+- A removed device can never come back with the same identity.
+
+## Turn it on
+
+Call `readLinkedDevices` before linking, which is refused without it. It stays on from then,
+also after a restart, and calling it again does nothing.
+
+It also shows contacts who linked their devices as one person. **So call it only if your
+app shows `DevicesChanged`** ([what contacts see](#what-contacts-see)). A contact can add a
+device at any time, and the user must see that. This matters even if your own users never
+link one. Without the call, your app chats on with the device it knows.
+
+## Link a device
+
+| Step | New device | Device the user has |
+| --- | --- | --- |
+| 1 | Call `offerLink`, and show `text` as a QR code | |
+| 2 | | Scan it, and call `scanLink` |
+| 3 | Ask for the code | Show the code |
+| 4 | Call `enterLinkCode` with what the user typed | |
+| 5 | Say "Confirm on your other device" | Ask the user, then call `confirmLink` |
+| 6 | `linkedDevices` lists it | `linkedDevices` lists the new device |
+
+Start the client on both devices first: they talk through the user's relays. That can take
+a minute or two.
+
+`pendingLink` says which step it is. There is no event for a new step. After
+each `eventsReady`, read the events as always, then ask again. Ask again after your own calls
+too: they change the step at once.
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveLinkingTests.swift:step"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_linking.py:step"
+```
+
+`isLinked` is for the new device. On the device the user has, keep `device` from
+`pendingLink`, and look for it in `linkedDevices` once `pendingLink` is empty.
+
+Then, on the device the user has:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveLinkingTests.swift:confirm"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_linking.py:confirm"
+```
+
+### What the screens must do
+
+- **Show the QR code only on the screen.** Do not log it, copy it, or send it. It works once,
+  for five minutes.
+- **Scan it with your own scanner, on a screen for linking.** Do not accept it from a link, a
+  chat, or the scanner for contacts.
+- **Let the user type the code.** Never send it to the new device yourself. Someone who
+  took a photo of the QR code can answer it first. The user's own device then shows no
+  code, and that is what stops them.
+- **Say what the prompt means**, for example:
+
+> **Link "Sam's iPad"?**
+> It will read new messages, write as you, and can link or remove your devices.
+> Only continue if you are setting up this device now.
+> [Link] [Cancel]
+
+- **The name is what the other device claims.** Do not present it as checked.
+- Call `cancelLink` when the user leaves the screen before the code was typed. After that,
+  call it on the new device only if the user says so. A restart ends a link too, unless the
+  new device has agreed already.
+
+- If the user cancels on the new device after typing the code, it is not linked, whatever
+  the other device does. If the other one had confirmed by then, it still lists the new
+  device. Remove it there. To link it after all, it then needs a new identity.
+
+After three wrong codes, or five minutes, the link is over: `pendingLink` is empty, and
+`linkedDevices` does not list the new device. Show a new QR code to try again. Once the right code was typed, the new device
+belongs to this user, and can never be linked to someone else. Only a new identity can.
+
+## What the new device gets
+
+- The user's contacts and blocks, and the other devices get the ones it had. Contacts are
+  not verified there, because this device compared nothing.
+- New 1:1 messages, and a copy of what the user sends on their other devices, as an
+  `OwnDevice` event.
+- The groups in which one of the user's devices is an admin. The new device becomes an admin
+  too.
+- **No old messages.** Offer one of these: [approval on another
+  device](history.md#send-old-messages-to-a-new-device), where you skip the step with the
+  account's list; [history in iCloud](icloud-history.md); or the [recovery
+  key](history.md#give-the-user-a-recovery-key).
+
+What the user changes about contacts later, such as accepting or blocking one, reaches
+their other devices as well.
+
+The name on a device's card is what contacts see for it. `setName` changes it for one
+device. Up to 8 devices can be linked.
+
+## Remove a device
+
+List the devices from `linkedDevices` in your settings. Any of them can remove any other,
+or itself.
+
+A device that the lost one linked goes with it, because a thief may have linked it. So
+ask which ones the user still has:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveLinkingTests.swift:remove"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_linking.py:remove"
+```
+
+Contacts stop writing to the removed device once they hear, which is at once if both
+are online. `Unlinked` names what the client cannot do:
+
+- **`notTold`** has the contacts whose app has not shown that it understands linked
+  devices. Such an app goes on writing to the removed device if that is the one it knows.
+  Tell the user to contact them another way.
+- **`stillInGroups`** has the groups that the removed device stays in for now. If it owns
+  the group, nobody can take it out, and it reads new messages there. Offer to make a new
+  group. In the others, an admin's app removes it.
+
+| What happened | What to do |
+| --- | --- |
+| A device is lost | Remove it on another one. |
+| It is found again | Reset it. With its new identity, link it as a new device. |
+| Every device is lost | Nobody can vouch for a new one. The user starts with a new identity and adds their contacts again. |
+| A thief removed the user's devices first | The user meets each contact again. The contact deletes the user, and adds the real device's card. |
+
+If two devices remove each other, each contact goes with the first removal it hears.
+With a third device, a contact can hear both, and then both are gone.
+
+## What contacts see
+
+The first time, `ConversationRenamed` moves the chat from the device to the person. Each
+change then raises `DevicesChanged` in the chat. **Show it.** For linked devices, the
+directory in `account` is `linked-devices.pigeon`, which is not a name to show.
+
+`person` lists the devices of someone, and has no `account` for them. A person is
+[verified](trust.md) only while the user has compared safety numbers with each of their
+devices, so linking a device takes that away until the new one is compared. A contact
+learns how many devices the user has, their names, and their relays.
+
+An app on an older SDK, or one that did not turn this on, goes on chatting with the device it knows. The new
+device comes to it as another contact, with a message request.
+
+## Groups
+
+In an app with no directory, the members of a group are devices.
+
+- `createGroup` adds each device of every person you pass, and the user's own.
+- `addGroupMember` adds all devices of the person that are not in the group yet. Offer it
+  when a member links a device and the user is an admin: only an admin decides who joins.
+- `removeGroupMember` for one device of a contact takes out their others too, unless they
+  are the owner's.
+- If a user is in a group but no admin, their new device waits until an admin adds it.
+- **Leaving a group takes out one device only.** Leave on each device.
+
+A file or a message in a group shows the device that sent it. File it under the person by
+the contact's `conversationId`.
