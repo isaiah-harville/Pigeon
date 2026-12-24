@@ -8,7 +8,8 @@ struct GroupMessageBubble: View {
   let text: String
   let replyToMessageID: String?
   let groupID: Data
-  let onReply: () -> Void
+  /// Nil where nobody can write any more.
+  let onReply: (() -> Void)?
   let onEdit: () -> Void
   let onDeleteForEveryone: () -> Void
   let onDelete: () -> Void
@@ -88,8 +89,10 @@ struct GroupMessageBubble: View {
       if let onReact {
         QuickReactions(onReact: onReact)
       }
-      Button(action: onReply) {
-        Label("Reply", systemImage: "arrowshape.turn.up.left")
+      if let onReply {
+        Button(action: onReply) {
+          Label("Reply", systemImage: "arrowshape.turn.up.left")
+        }
       }
       if session.canEditGroupMessage(entry, in: groupID) {
         Button(action: onEdit) {

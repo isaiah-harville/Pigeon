@@ -110,10 +110,19 @@ nonisolated extension FakeEngine {
     }
   }
   func groupUpgrade(groupId: String) throws -> GroupUpgrade {
-    GroupUpgrade(
-      step: read { $0.upgradedGroups.contains(groupId) } ? .upgraded : .notAllowed,
-      waitingFor: [], otherGroup: nil, onlyHere: [], canCancel: false)
+    read { $0.groupUpgrades[groupId] ?? .fake(.notAllowed) }
   }
-  func upgradeGroup(groupId _: String) async throws { throw noLinking }
-  func cancelGroupUpgrade(groupId _: String) throws { throw noLinking }
+  func upgradeGroup(groupId: String) async throws {
+    try edit { state in
+      guard let ready = state.groupUpgrades[groupId], ready.step == .ready else { throw noLinking }
+      state.groupUpgrades[groupId] = .fake(
+        .started, waitingFor: ready.waitingFor, canCancel: true)
+    }
+  }
+  func cancelGroupUpgrade(groupId: String) throws {
+    try edit { state in
+      guard let started = state.groupUpgrades[groupId], started.canCancel else { throw noLinking }
+      state.groupUpgrades[groupId] = .fake(.ready, waitingFor: started.waitingFor)
+    }
+  }
 }

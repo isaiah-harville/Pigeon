@@ -200,6 +200,20 @@ nonisolated struct ConversationSettingsBook: Equatable {
     update(new) { $0 = merged }
   }
 
+  /// A group that takes another one's place is muted, pinned, archived, and
+  /// without read receipts like the old one, which gives up its pin. Returns
+  /// whether there was anything to keep.
+  mutating func keep(from old: ConversationID, for new: ConversationID) -> Bool {
+    let settings = self[old]
+    let kept = ConversationSettings(
+      mutedUntil: settings.mutedUntil, pinned: settings.pinned, archived: settings.archived,
+      readReceiptsOff: settings.readReceiptsOff)
+    guard kept != ConversationSettings() else { return false }
+    entries[new] = kept
+    setPinned(false, old)
+    return true
+  }
+
   /// Stores from before read markers existed have no settings at all. Every
   /// chat in them counts as read up to its newest message, so an upgrade does
   /// not flag the whole history as unread.

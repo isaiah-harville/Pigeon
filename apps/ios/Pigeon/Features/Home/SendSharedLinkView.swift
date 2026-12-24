@@ -27,7 +27,7 @@ struct SendSharedLinkView: View {
   private var targets: [Target] {
     let contacts: [Candidate] = session.contacts.filter { $0.requestState != .incoming }
       .map { (.contact($0), session.lastMessage(with: $0)?.date, $0.displayName) }
-    let groups: [Candidate] = session.groups.filter { !$0.dissolved }
+    let groups: [Candidate] = session.groups.filter { !$0.isClosed }
       .map { (.group($0), session.groupConversations[$0.groupID]?.messages.last?.date, $0.name) }
     return (contacts + groups).sorted { lhs, rhs in
       switch (lhs.latest, rhs.latest) {

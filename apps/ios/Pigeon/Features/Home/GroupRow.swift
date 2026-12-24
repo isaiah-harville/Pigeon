@@ -27,16 +27,24 @@ struct GroupRow: View {
           Spacer(minLength: 4)
           ChatRowBadges(conversation: .group(group.groupID))
         }
-        if session.groupRelayCapacityLimited.contains(group.groupID) {
-          Text("Relay full · retrying")
-            .font(.caption).foregroundStyle(.orange)
-        } else if session.pendingGroupRegistrationIDs.contains(group.groupID) {
-          Text("Registering with relay")
-            .font(.caption).foregroundStyle(.secondary)
-        }
+        notice
       }
     }
     .padding(.vertical, 2)
+  }
+
+  @ViewBuilder
+  private var notice: some View {
+    if group.isReplaced {
+      Text("Replaced by a new group")
+        .font(.caption).foregroundStyle(.secondary)
+    } else if session.groupRelayCapacityLimited.contains(group.groupID) {
+      Text("Relay full · retrying")
+        .font(.caption).foregroundStyle(.orange)
+    } else if session.pendingGroupRegistrationIDs.contains(group.groupID) {
+      Text("Registering with relay")
+        .font(.caption).foregroundStyle(.secondary)
+    }
   }
 
   private var preview: String {

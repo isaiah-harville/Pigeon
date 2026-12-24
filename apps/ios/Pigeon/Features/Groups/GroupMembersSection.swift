@@ -10,7 +10,7 @@ struct GroupMembersSection: View {
 
   var body: some View {
     Section {
-      if group.admins.contains(session.myID),
+      if group.admins.contains(session.myID), !group.isReplaced,
         group.members.count < SessionManager.maximumGroupMembers
       {
         Button(action: onAdd) {

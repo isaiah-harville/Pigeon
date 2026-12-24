@@ -68,7 +68,9 @@ extension SessionManager {
       }
       try record(
         direct, from: contact, device: Data(hexEncoded: sender.memberId) ?? contact.id)
-    case .group(let group): try record([group])
+    case .group(let group):
+      if case .created = group.event { try keepSettings(ofGroupReplacedBy: group.groupID) }
+      try record([group])
     case .sent(let messageID): try recordSent(messageID)
     case .chatRenamed(let old, let new): try moveChat(from: old, to: new)
     case .devices(let notice, let chat, let id): try record(notice, in: chat, eventID: id)
@@ -103,7 +105,11 @@ extension SessionManager {
     try refreshOldMessages(from: engine)
     try refreshContacts(from: engine)
     try refreshBlockedDevices(from: engine)
-    let current = try engine.groups().compactMap(ChatGroup.init)
+    let current = try engine.groups().compactMap { group in
+      var known = ChatGroup(group)
+      if linksDevices { known?.upgrade = try .init(engine.groupUpgrade(groupId: group.groupId)) }
+      return known
+    }
     rememberFormerRelays(changedBy: current.map { ($0.groupID, $0.relayURL) })
     if groups != current {
       let added = Set(current.map(\.groupID)).subtracting(groups.map(\.groupID))

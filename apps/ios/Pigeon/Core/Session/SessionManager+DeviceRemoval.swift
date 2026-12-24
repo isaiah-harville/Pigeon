@@ -53,14 +53,8 @@ extension SessionManager {
     let ids = Set(devices.map(\.id))
     return groups.filter { group in
       ids.contains(group.owner) && group.members.contains(group.owner) && !group.dissolved
-        && !group.isOwned(by: myID) && !isUpgraded(group)
+        && !group.isOwned(by: myID) && !group.isReplaced
     }
-  }
-
-  /// Another group took this one's place, so nobody writes here any more.
-  private func isUpgraded(_ group: ChatGroup) -> Bool {
-    let upgrade = try? engine?.groupUpgrade(groupId: group.groupID.hexEncoded)
-    return upgrade?.step == .upgraded
   }
 
   /// The caller has asked for Face ID or the passcode.

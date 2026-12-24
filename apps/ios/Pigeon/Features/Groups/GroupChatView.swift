@@ -3,7 +3,10 @@ import SwiftUI
 
 struct GroupChatView: View {
   @Environment(SessionManager.self) private var session
+  @Environment(\.dismiss) private var dismiss
   let groupID: Data
+  /// The group whose chat this one was opened from.
+  var openedFrom: Data?
 
   @State private var draft = ""
   @State private var sendError: String?
@@ -19,6 +22,7 @@ struct GroupChatView: View {
   @State private var attachments = ComposerAttachments()
   @State private var media = ChatMediaPresentation()
   @State private var jumpTarget: String?
+  @State private var openedGroup: Data?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "group-chat-bottom"
@@ -41,21 +45,13 @@ struct GroupChatView: View {
           .frame(maxWidth: .infinity)
           .background(.red.opacity(0.1))
       }
+      if let group { GroupBeingReplacedBanner(group: group) { showSettings = true } }
       timeline
-      if let editTarget, case .message(let text, _) = editTarget.content {
-        EditingComposerBanner(original: text, onCancel: cancelEdit)
-          .padding(.horizontal)
-          .padding(.top, 6)
-          .background(.bar)
-      } else if let replyTarget, case .message(let text, _) = replyTarget.content {
-        GroupReplyComposerPreview(
-          name: replyTarget.mine
-            ? "yourself" : replyTarget.sender.map(session.groupMemberName) ?? "Pigeon",
-          text: text
-        ) { self.replyTarget = nil }
-        .background(.bar)
+      if let group, group.isReplaced {
+        ReplacedGroupFooter(group: group, onOpen: open)
+      } else {
+        writingArea
       }
-      composer
     }
     .deleteForMeConfirmation(
       from: session.deletionReach,
@@ -79,6 +75,9 @@ struct GroupChatView: View {
     }
     .onDisappear { session.closeConversation(.group(groupID)) }
     .toolbar { toolbar }
+    .navigationDestination(item: $openedGroup) { id in
+      GroupChatView(groupID: id, openedFrom: groupID)
+    }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }
     .chatMedia(
       $media, photos: session.groupPhotos(in: groupID),
@@ -98,10 +97,38 @@ struct GroupChatView: View {
 }
 
 extension GroupChatView {
+  @ViewBuilder
+  private var writingArea: some View {
+    if let editTarget, case .message(let text, _) = editTarget.content {
+      EditingComposerBanner(original: text, onCancel: cancelEdit)
+        .padding(.horizontal)
+        .padding(.top, 6)
+        .background(.bar)
+    } else if let replyTarget, case .message(let text, _) = replyTarget.content {
+      GroupReplyComposerPreview(
+        name: replyTarget.mine
+          ? "yourself" : replyTarget.sender.map(session.groupMemberName) ?? "Pigeon",
+        text: text
+      ) { self.replyTarget = nil }
+      .background(.bar)
+    }
+    composer
+  }
+
+  /// What was being written goes along to the new group.
+  private func open(_ other: Data) {
+    if group?.newGroup == other, editTarget == nil, !draft.isEmpty {
+      session.pendingSharedDraft = SharedDraft(chatID: other, text: draft)
+      draft = ""
+    }
+    if other == openedFrom { dismiss() } else { openedGroup = other }
+  }
+
   private var timeline: some View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(spacing: 8) {
+          if let group { EarlierGroupCard(group: group, onOpen: open) }
           ForEach(entries) { entry in
             entryView(entry).id(entry.id)
           }
@@ -136,7 +163,8 @@ extension GroupChatView {
     case .message(let text, let replyToMessageID):
       GroupMessageBubble(
         entry: entry, text: text, replyToMessageID: replyToMessageID, groupID: groupID,
-        onReply: { reply(to: entry) }, onEdit: { beginEdit(entry, text: text) },
+        onReply: group?.isReplaced == true ? nil : { reply(to: entry) },
+        onEdit: { beginEdit(entry, text: text) },
         onDeleteForEveryone: { entryToDeleteForEveryone = entry },
         onDelete: { entryToDelete = entry }, editsExpanded: editsExpanded(entry.id),
         onOpen: { media.open($0, at: .group(groupID: groupID, entryID: entry.id)) },

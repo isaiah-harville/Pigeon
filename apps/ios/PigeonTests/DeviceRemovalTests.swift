@@ -98,9 +98,12 @@ extension SessionEngineTests {
     alice.manager.absorbEngineEvents()
     XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]).map(\.name), ["Birds"])
 
-    alice.state.upgradedGroups = [alice.state.groups[0].groupId]
+    alice.manager.linksDevices = true
+    let old = alice.state.groups[0].groupId
+    alice.state.groupUpgrades[old] = .fake(.upgraded)
+    alice.manager.absorbEngineEvents()
     XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]), [])
-    alice.state.upgradedGroups = []
+    alice.state.groupUpgrades = [:]
 
     alice.state.groups[0].persons = [
       GroupPerson(

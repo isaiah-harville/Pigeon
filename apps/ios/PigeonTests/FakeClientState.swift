@@ -27,7 +27,8 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   /// This user's own devices.
   var linkedDevices: [LinkedDevice] = []
   var contactsNotReadingLinks: [String] = []
-  var upgradedGroups: Set<String> = []
+  /// Groups with no entry can't be upgraded by this client.
+  var groupUpgrades: [String: GroupUpgrade] = [:]
   var readsLinkedDevices = false
   var pendingLink: PendingLink?
   var linkCalls: [String] = []
@@ -58,6 +59,19 @@ nonisolated final class FakeClientState: @unchecked Sendable {
       history.link(device, to: person)
     }
     for device in joined { emit(.person(event: .conversationRenamed(from: device, to: person))) }
+  }
+
+  /// A new group takes the place of the only one, once everybody has answered.
+  func finishUpgrade(leavingOut left: [String] = []) -> String {
+    let old = groups[0]
+    var new = old
+    new.groupId = String(repeating: "ab", count: 32)
+    new.members.removeAll(where: left.contains)
+    groups.append(new)
+    groupUpgrades[old.groupId] = .fake(.upgraded, otherGroup: new.groupId, onlyHere: left)
+    groupUpgrades[new.groupId] = .fake(.notNeeded, otherGroup: old.groupId)
+    emit(.groupCreated(groupId: new.groupId, name: new.name, owner: new.owner))
+    return new.groupId
   }
 
   func emit(_ body: EventBody) {
@@ -157,6 +171,17 @@ nonisolated extension FakeClientState {
     } else {
       outbox.append(delivery)
     }
+  }
+}
+
+nonisolated extension GroupUpgrade {
+  static func fake(
+    _ step: GroupUpgradeStep, waitingFor: [String] = [], otherGroup: String? = nil,
+    onlyHere: [String] = [], canCancel: Bool = false
+  ) -> GroupUpgrade {
+    GroupUpgrade(
+      step: step, waitingFor: waitingFor, otherGroup: otherGroup, onlyHere: onlyHere,
+      canCancel: canCancel)
   }
 }
 
