@@ -7,8 +7,8 @@ systems it follows. The decision is
 D4 is built: the entries, the merge, deletion, the copy on this device, and the
 exchange with a store, in `crates/pigeon-client/src/history/`. So is D5, the iCloud
 route, in `sdks/swift/Sources/PigeonCloudHistory/`. It has not run against real
-iCloud. D9, the approval, is built in `crates/pigeon-client/src/client/approval/`. The
-recovery key is not built. The guides for a host are
+iCloud. D9, the approval, is built in `crates/pigeon-client/src/client/approval/`, and
+D10, the recovery key, in `crates/pigeon-client/src/history/recovery/`. The guides for a host are
 [Keep message history](../pigeon-client/history.md) and
 [Keep history in iCloud](../pigeon-client/icloud-history.md).
 
@@ -480,21 +480,90 @@ proves the rest and finds this one.
 
 ## Recovery key
 
+Built in `crates/pigeon-client/src/history/recovery/`. The backup is the history store
+itself. Beside the entries, the store keeps one small *recovery copy* for each device:
+that device's history keys, sealed to the recovery key.
+
 - **Format.** 32 random bytes and 3 check bytes, as 56 Crockford base32
   characters in groups of four. The check bytes are the start of a SHA-256 over a
   domain string and the key. That is 256 bits, which leaves 128 against a quantum
   search. The SDK makes it. A user cannot choose one.
-- **Use.** The key is the seed of an ML-KEM-768 key pair, by the HPKE
-  `DeriveKeyPair` that invite mailboxes use. Devices keep the public half and
-  forget the key after showing it once.
-- **Backup.** Entries sealed under a history key. Each history key is sealed to
-  the recovery public key with HPKE, info `"pigeon.history-key.v1"`. A MAC key
-  from the same seed covers the header, so the storage cannot swap in a backup.
-  Devices keep that MAC key.
+- **Three uses, three values.** HKDF-SHA-256 derives the seed of an ML-KEM-768 key pair,
+  a MAC key, and a public id. The seed goes to the HPKE `DeriveKeyPair` that invite
+  mailboxes use. An earlier version of this page used the key itself as the seed.
+  [RFC 9180, 7.1.3](https://www.rfc-editor.org/rfc/rfc9180.html#section-7.1.3) says that
+  input must not be used for anything else. Devices keep the public half, the MAC key,
+  and the id, and forget the key after showing it once. They use a new key only once the
+  user typed it back.
+- **Copy.** The history keys are sealed with HPKE, info `"pigeon.history-key.v1"`. HPKE
+  in base mode does not say who sealed something, so an HMAC-SHA-256 covers the whole
+  copy: the id, the name, the date, and the sealed keys. Without the MAC key nobody can
+  make a copy that a restore takes.
+- **Two ways to use it.** With `HistoryOption::Store` the devices already share history
+  keys, and the public half and MAC key travel the same way, in a format that older
+  clients skip. With `HistoryOption::Backup` they share nothing. Each device seals its
+  own history key, writes to the store, and reads it only while it restores. Nothing is
+  sent before the user confirmed a key.
 - **Rotation.** When a device leaves, the others make a new history key and seal
   it to the same public key. The user keeps the same recovery key.
-- **Rollback.** Storage can return an old backup. The restore screen shows its
-  date.
+- **Replacement.** The device first stores its copy for the new key, then a MACed
+  notice that the old one is closed, then deletes every copy for the old one. Then it
+  makes a new history key and seals that to the new recovery key only. Every other device
+  makes one too when it hears that the old key is closed. A device reads
+  the history keys before the copies, so it never seals a newer key to a recovery key
+  that is already closed. If two devices each made a recovery key and share keys, the
+  newest wins.
+- **Turning off.** The same notice, then the copies go. With `HistoryOption::Backup` the
+  entries go too, unless another device has a backup there under another key by now.
+- **Restoring.** The device makes a new history key first, then takes the ones in the backup,
+  dated before it, and reads the store. No device ever writes with a restored key. So whoever planted a key in the backup learns nothing
+  new. Labyrinth names that limit ("Epoch Integrity"). A restore brings back no identity,
+  MLS state, or trust: contacts are listed as on [any new device](#losing-every-device).
+- **Deletions.** They are entries like any other, so what was deleted stays deleted. A
+  copy also carries the last "delete all history", for a device that does not read the
+  store.
+- **Rollback.** Storage can return an old backup. The restore screen shows its date,
+  which moves at most once a day while there is nothing to send. A store can also return
+  new copies with old entries, and then the date is wrong.
+
+### What a recovery key cannot do
+
+- **An old key opens what was sealed before it was replaced**, for whoever kept a copy of
+  the store. Old entries are not sealed again.
+- A device goes on sealing to the old key until its next sync tells it otherwise. A store
+  can hide the notice from it.
+- A device without shared keys cannot follow a replacement by itself. It stops, reports
+  `ReplacedElsewhere`, and needs the new key typed in. Until then its new messages are
+  in no backup. Its "delete for me" also reaches only itself and the backup.
+- Replacing a key deletes the copies of every device. A device without shared keys that was
+  lost before then had the only other copy of its history key, so what only it had received
+  is gone. Restoring with the old key on a device that is left, before the replacement,
+  saves it.
+- Without shared keys, "delete all history" travels in the deleting device's copy. It does
+  not reach a device that is outside the backup. If the recovery key closes before the
+  deletion was synced, other devices keep their messages, and what the deleting device
+  never held stays in the backup: carrying it out later, at a restore, could
+  empty the backup that the user just asked for.
+- Where devices share their keys, one that has not heard of a replacement can rotate the
+  history key and seal the result to the old recovery key. If its clock is ahead, the others
+  write with that key until it hears.
+- Two devices without shared keys that each *make* a recovery key have two backups. "Delete
+  all history" on one empties the store. The other device sends its backup again, but if it
+  is lost, its backup is gone. Neither can restore the other's backup until it turns its
+  own off, because a deletion it carries would reach the restored one too.
+- Messages that a device deleted stay deleted, also in a backup it restores later. If its
+  clock was ahead when it deleted everything, that takes in what others got in that gap.
+- Without shared keys each device has its own history key. When a device leaves, each of the
+  others must make a new one.
+- A device that was removed knows the MAC key. With write access to the store it can
+  plant history keys and messages, a "delete all history", or a notice that the key was
+  closed. It reads nothing that is
+  sealed after the rotation.
+- Messages that a device got by approval are not in its backup.
+- The notice of a closed key stays in the store. It holds an id and a date.
+
+[`formal/recovery_backup.pv`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+proves the claims above and finds the attacks by a device that has not heard and by a removed device.
 
 ## Losing every device
 

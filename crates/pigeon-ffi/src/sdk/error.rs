@@ -4,7 +4,7 @@
 use pigeon_client::attachment::AttachmentError;
 use pigeon_client::client::import::ImportError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
-use pigeon_client::history::{HistoryError, HistoryStoreError};
+use pigeon_client::history::{HistoryError, HistoryStoreError, RecoveryError};
 use pigeon_client::vault::VaultError;
 use pigeon_core::DirectoryError;
 
@@ -46,7 +46,10 @@ pub enum MessagingError {
     /// Approving a device needs the newest list of this user's own devices.
     /// Fetch it, apply it, and approve again.
     DeviceListTooOld,
-    /// The input was refused: a malformed card, link, URL, name, or attestation.
+    /// This recovery key opens no backup in the store: it belongs to another
+    /// one, or it was replaced or turned off.
+    WrongRecoveryKey { message: String },
+    /// The input was refused: a malformed recovery key, card, link, URL, name, or attestation.
     Invalid { message: String },
     /// The request is not allowed now: a group role, a busy change, a full
     /// request inbox, a blocked member.
@@ -87,6 +90,7 @@ impl std::fmt::Display for MessagingError {
             | Self::Unknown { message }
             | Self::Untrusted { message }
             | Self::Outdated { message }
+            | Self::WrongRecoveryKey { message }
             | Self::Invalid { message }
             | Self::Refused { message }
             | Self::Relay { message }
@@ -154,6 +158,20 @@ impl From<ClientError> for MessagingError {
             ClientError::History(error) => match error {
                 HistoryError::NotHeld | HistoryError::MediaMissing => Self::Unknown { message },
                 HistoryError::TooLarge => Self::Invalid { message },
+                HistoryError::Recovery(error) => match error {
+                    RecoveryError::WrongLength { .. }
+                    | RecoveryError::WrongCharacter { .. }
+                    | RecoveryError::Mistyped
+                    | RecoveryError::NotTheNewKey => Self::Invalid { message },
+                    RecoveryError::NothingToConfirm | RecoveryError::OtherKeyInUse => {
+                        Self::Refused { message }
+                    }
+                    RecoveryError::NoBackup => Self::Unknown { message },
+                    RecoveryError::WrongKey
+                    | RecoveryError::Replaced { .. }
+                    | RecoveryError::TurnedOff { .. } => Self::WrongRecoveryKey { message },
+                    RecoveryError::Damaged => Self::Storage { message },
+                },
                 HistoryError::OtherOwner
                 | HistoryError::Store(
                     HistoryStoreError::Full

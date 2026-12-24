@@ -68,8 +68,11 @@ in [docs/design/multi-device.md](../design/multi-device.md).
      once. The approval names that device's member id. The device where the user
      tapped sends its history, encrypted to that member id only.
    - *Recovery key.* A 256-bit key the user keeps opens a sealed backup in
-     storage the host supplies.
-7. **Only the history key may sync.** Root, MLS, capability, recovery, vault,
+     storage the host supplies. The backup holds history keys and history,
+     never another key.
+7. **Only the history key may sync**, with what a device needs to seal it to
+   the user's recovery key: a public key and a MAC key. Neither opens anything,
+   and the recovery key itself is never stored. Root, MLS, capability, recovery, vault,
    and list-signing keys stay `ThisDeviceOnly`.
 8. **The SDK owns the history format; the host owns the storage.** The type a
    store receives holds only sealed bytes. The guides never ask a host to
@@ -102,6 +105,16 @@ The attacker holds a device that the user removed from the account, still
 signed in to the user's Apple Account. **It can read the sealed iCloud history,
 including entries written after its removal**, because iCloud Keychain gives it
 every history key. Removing it from the Apple Account ends that. Pigeon cannot.
+
+The attacker controls the storage of a recovery-key backup, or the host's
+account server. They see what iCloud would see, the date of each device's
+sealed keys, and which of those belong to one recovery key. They read nothing
+and cannot put another backup in its place. They can delete it, withhold
+newer parts, or return an older one.
+
+The attacker has a recovery key that the user replaced. With a copy of the
+storage from before, they read what was sealed until then. They read nothing
+that a device seals after it heard of the replacement.
 
 ## Alternatives considered
 

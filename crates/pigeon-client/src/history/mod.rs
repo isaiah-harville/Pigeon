@@ -25,6 +25,8 @@ mod fact;
 #[cfg(feature = "history")]
 pub(crate) mod handover;
 #[cfg(feature = "history")]
+mod intake;
+#[cfg(feature = "history")]
 mod join;
 #[cfg(feature = "history")]
 mod key;
@@ -40,6 +42,8 @@ mod merge;
 mod people;
 #[cfg(feature = "history")]
 pub(crate) mod record;
+#[cfg(feature = "history")]
+mod recovery;
 #[cfg(feature = "history")]
 mod removals;
 #[cfg(feature = "history")]
@@ -63,7 +67,7 @@ mod view;
 #[cfg(feature = "history")]
 mod wire;
 
-pub use error::{HistoryError, HistoryStoreError};
+pub use error::{HistoryError, HistoryStoreError, RecoveryError};
 #[cfg(feature = "history")]
 pub(crate) use fact::{ContactFact, Content, person_bytes};
 #[cfg(feature = "history")]
@@ -74,6 +78,12 @@ pub use key::{HistoryKey, HistoryKeyId};
 pub use ledger::History;
 #[cfg(feature = "history")]
 pub(crate) use ledger::UnfinishedSend;
+#[cfg(feature = "history")]
+pub(crate) use recovery::KeyRing;
+#[cfg(feature = "history")]
+pub use recovery::{
+    HistoryBackup, RecoveryCopy, RecoveryKey, RecoveryPhase, RecoverySetup, RecoveryStatus,
+};
 #[cfg(feature = "history")]
 pub use seal::{EntryName, SealedEntry};
 #[cfg(feature = "history")]

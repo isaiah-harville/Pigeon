@@ -6,7 +6,9 @@ import PigeonClientSDK
 import Security
 
 /// The user's history keys in iCloud Keychain, which is end-to-end encrypted
-/// between their devices. **These are the only keys of the SDK that sync.**
+/// between their devices. **These are the only keys of the SDK that sync.** For
+/// a user with a recovery key, they include what a device needs to back up
+/// under it, and never the recovery key itself.
 /// With iCloud Keychain off, they stay on this device, and other devices get
 /// new messages only.
 public final class CloudHistoryKeys: HistoryKeyStore {

@@ -5,6 +5,7 @@
 //! other devices share.
 
 mod approval;
+mod recovery;
 mod store;
 mod types;
 
@@ -18,10 +19,11 @@ use pigeon_client::history::{self, Conversation, History, MessageRef};
 use tokio::sync::watch;
 
 pub use approval::{ApprovalStatus, DeviceApproval, HistoryCode};
+pub use recovery::{HistoryBackup, RecoveryPhase, RecoveryStatus};
 use store::{ForeignKeys, ForeignStore};
 pub use store::{
     HistoryChanges, HistoryEntry, HistoryKeyStore, HistoryOption, HistoryStoreAnswer,
-    HistoryStoreCall, HistoryStoreError, HistoryStoreHandler, HistoryStoreRequest,
+    HistoryStoreCall, HistoryStoreError, HistoryStoreHandler, HistoryStoreRequest, RecoveryCopy,
 };
 pub use types::{
     HistoryBody, HistoryContact, HistoryConversation, HistoryMessage, HistoryMessageRef,
@@ -35,8 +37,8 @@ use super::{MessagingClient, MessagingError};
 #[uniffi::export]
 impl MessagingClient {
     /// Chooses whether the client keeps message history on this device only.
-    /// Call this or `use_shared_history` each time you open the client, before
-    /// you read events. Until then it keeps none. Choosing `Off` later stops
+    /// Call this, `use_shared_history`, or `use_backed_up_history` each time you
+    /// open the client, before you read events. Until then it keeps none. Choosing `Off` later stops
     /// recording and leaves what was kept.
     pub fn use_history(&self, option: HistoryOption) -> Result<(), MessagingError> {
         let option = match option {
@@ -53,19 +55,22 @@ impl MessagingClient {
         keys: Arc<dyn HistoryKeyStore>,
         store: Arc<dyn HistoryStoreHandler>,
     ) -> Result<(), MessagingError> {
-        let runtime = {
-            let mut relays = self.relays.lock().expect("relays lock");
-            self.with(|_| Ok(relays.runtime()?.handle().clone()))?
-        };
         let option = history::HistoryOption::Store {
             keys: Arc::new(ForeignKeys(keys)),
-            store: Arc::new(ForeignStore {
-                handler: store,
-                runtime,
-                closing: self.exchange.closing.subscribe(),
-            }),
+            store: self.foreign_store(store)?,
         };
         self.change(|client| client.use_history(option))
+    }
+
+    /// Keeps message history on this device, and a backup in a store that only
+    /// a recovery key opens, for an app whose devices share no keys. Nothing
+    /// is sent before `confirm_recovery_key` or `restore_history`.
+    pub fn use_backed_up_history(
+        &self,
+        store: Arc<dyn HistoryStoreHandler>,
+    ) -> Result<(), MessagingError> {
+        let store = self.foreign_store(store)?;
+        self.change(|client| client.use_history(history::HistoryOption::Backup { store }))
     }
 
     /// Every chat with something to show, the one with the newest message
@@ -322,6 +327,19 @@ impl LendClient for SharedClient {
 }
 
 impl MessagingClient {
+    fn foreign_store(
+        &self,
+        handler: Arc<dyn HistoryStoreHandler>,
+    ) -> Result<Arc<ForeignStore>, MessagingError> {
+        let mut relays = self.relays.lock().expect("relays lock");
+        let runtime = self.with(|_| Ok(relays.runtime()?.handle().clone()))?;
+        Ok(Arc::new(ForeignStore {
+            handler,
+            runtime,
+            closing: self.exchange.closing.subscribe(),
+        }))
+    }
+
     fn history<T>(
         &self,
         query: impl FnOnce(&History) -> Result<T, history::HistoryError>,

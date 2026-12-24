@@ -31,8 +31,6 @@ mod history;
 #[cfg(not(feature = "history"))]
 #[path = "history_off.rs"]
 mod history;
-#[cfg(feature = "history")]
-mod history_contacts;
 mod ids;
 pub mod import;
 mod interrupted;
@@ -76,7 +74,8 @@ pub use group_devices::{GroupPerson, HeldChange};
 pub(crate) use group_relay::NextCandidate;
 #[cfg(feature = "history")]
 pub use history::{
-    LendClient, fetch_history_attachment, restart_history_store, rotate_history_key, sync_history,
+    LendClient, fetch_history_attachment, find_history_backup, restart_history_store,
+    restore_history, rotate_history_key, sync_history,
 };
 use ids::derived_uuid;
 pub use ids::{new_uuid, now_ms};

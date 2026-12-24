@@ -155,3 +155,13 @@ device_approval	new-device-takes-what-its-older-device-gave	property	event(Took(
 device_approval	only-the-persons-devices-give-old-messages	gap	event(TookFromAny(
 device_approval	sanity-person-approves	sanity	not event(Approved(
 device_approval	sanity-old-messages-arrive	sanity	not (event(Took(
+recovery_backup	backup-store-learns-no-text	property	not (event(Secret(
+recovery_backup	removed-device-reads-nothing-in-a-later-backup	property	not (event(SecretAfterRemoval(
+recovery_backup	text-after-a-restore-stays-secret	property	not (event(SecretAfterRestore(
+recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	property	not (event(SecretAfterReplacement(
+recovery_backup	device-that-has-not-heard-seals-to-the-old-key	gap	not (event(SecretOfADeviceThatHasNotHeard(
+recovery_backup	restored-key-is-one-an-own-device-sealed	property	event(Restored(
+recovery_backup	removed-device-plants-no-key	gap	event(RestoredByAnyKey(
+recovery_backup	only-an-own-device-closes-a-recovery-key	property	event(HeardClosed(
+recovery_backup	sanity-key-restored	sanity	not event(Restored(
+recovery_backup	sanity-closing-heard	sanity	not event(HeardClosed(

@@ -59,6 +59,15 @@ impl HistoryKey {
         self.created_at_ms
     }
 
+    /// The same key, made no later than `now_ms`. A date from a backup must not
+    /// keep every later key from being the newest.
+    pub(super) fn made_by(self, now_ms: i64) -> Self {
+        Self {
+            created_at_ms: self.created_at_ms.min(now_ms),
+            ..self
+        }
+    }
+
     /// The key itself, for a platform key store. Whoever gets these bytes can
     /// read the history sealed under it.
     pub fn to_secret_bytes(&self) -> Zeroizing<Vec<u8>> {
@@ -117,13 +126,7 @@ impl EntryKeys {
     }
 
     fn derive(id: HistoryKeyId, secret: &[u8; 32]) -> Self {
-        let expand = |info| {
-            let mut key = Zeroizing::new([0; 32]);
-            Hkdf::<Sha256>::new(None, secret)
-                .expand(info, key.as_mut())
-                .expect("32 bytes is a valid HKDF length");
-            key
-        };
+        let expand = |info| expand(secret, info);
         Self {
             id,
             seal: expand(SEAL_INFO),
@@ -161,6 +164,15 @@ impl EntryKeys {
             .ok()
             .map(Zeroizing::new)
     }
+}
+
+/// HKDF-SHA-256 with no salt. Each use of `secret` has an `info` of its own.
+pub(super) fn expand(secret: &[u8; 32], info: &[u8]) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0; 32]);
+    Hkdf::<Sha256>::new(None, secret)
+        .expand(info, key.as_mut())
+        .expect("32 bytes is a valid HKDF length");
+    key
 }
 
 /// The first 16 bytes of HMAC-SHA-256 over `label` and each length-prefixed

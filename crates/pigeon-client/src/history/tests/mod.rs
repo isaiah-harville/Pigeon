@@ -15,6 +15,8 @@ use super::record::{Author, Observed};
 use super::*;
 use crate::attachment::Attachment;
 
+pub(crate) use memory::{MemoryKeys, MemoryStore};
+
 mod deleting;
 mod handover;
 mod hostile_store;
@@ -23,9 +25,16 @@ mod kept_attachments;
 mod keys;
 mod late;
 mod late_schedules;
+mod memory;
 mod people;
 mod plaintext;
 mod reading;
+mod recovery;
+mod recovery_backups;
+mod recovery_changes;
+mod recovery_faults;
+mod recovery_schedules;
+mod recovery_wipes;
 mod reused_ids;
 mod scale;
 mod schedules;
@@ -59,215 +68,13 @@ pub(super) fn text_content(text: &str) -> Content {
     }
 }
 
-#[derive(Default)]
-struct Shelf {
-    /// Newest put last. An entry keeps the place of its last put.
-    entries: BTreeMap<u64, SealedEntry>,
-    media: BTreeMap<MediaId, Vec<u8>>,
-    next: u64,
-}
-
-/// A store like CloudKit's: the last put under a name wins, and a reader gets
-/// what changed since its cursor.
-#[derive(Clone, Default)]
-pub(crate) struct MemoryStore {
-    shelf: Arc<Mutex<Shelf>>,
-    /// Calls left before one fails, for tests that stop a sync part way.
-    pub(crate) fail_after: Arc<Mutex<Option<usize>>>,
-    /// Whose store it is now.
-    pub(crate) owner: Arc<Mutex<u8>>,
-    pub(crate) erased: Arc<Mutex<bool>>,
-    /// Runs once, in the middle of the next `put`.
-    pub(crate) during_put: Arc<Mutex<Option<Meanwhile>>>,
-    /// Runs once, before the next `remove`.
-    pub(crate) before_remove: Arc<Mutex<Option<Meanwhile>>>,
-}
-
-pub(crate) type Meanwhile = Box<dyn FnOnce() + Send>;
-
-impl MemoryStore {
-    pub(crate) fn entries(&self) -> Vec<SealedEntry> {
-        let shelf = self.shelf.lock().unwrap();
-        shelf.entries.values().cloned().collect()
-    }
-
-    /// How many entries were ever written.
-    pub(super) fn writes(&self) -> u64 {
-        self.shelf.lock().unwrap().next
-    }
-
-    pub(super) fn media_ids(&self) -> Vec<MediaId> {
-        self.shelf.lock().unwrap().media.keys().copied().collect()
-    }
-
-    pub(super) fn replace(&self, entries: Vec<SealedEntry>) {
-        let mut shelf = self.shelf.lock().unwrap();
-        shelf.entries.clear();
-        for entry in entries {
-            let at = shelf.next;
-            shelf.next += 1;
-            shelf.entries.insert(at, entry);
-        }
-    }
-
-    fn call(&self) -> Result<(), HistoryStoreError> {
-        if *self.erased.lock().unwrap() {
-            return Err(HistoryStoreError::Erased);
-        }
-        let mut left = self.fail_after.lock().unwrap();
-        match left.as_mut() {
-            Some(0) => {
-                *left = None;
-                Err(HistoryStoreError::Unavailable("injected".into()))
-            }
-            Some(calls) => {
-                *calls -= 1;
-                Ok(())
-            }
-            None => Ok(()),
-        }
-    }
-}
-
-impl HistoryStore for MemoryStore {
-    fn owner(&self) -> Result<Vec<u8>, HistoryStoreError> {
-        Ok(vec![*self.owner.lock().unwrap()])
-    }
-
-    fn restore(&self) -> Result<(), HistoryStoreError> {
-        *self.erased.lock().unwrap() = false;
-        Ok(())
-    }
-
-    /// A failure stores the first half, as an interrupted upload would.
-    fn put(&self, entries: &[SealedEntry]) -> Result<(), HistoryStoreError> {
-        let called = self.call();
-        if let Some(meanwhile) = self.during_put.lock().unwrap().take() {
-            meanwhile();
-        }
-        let stored = if called.is_ok() {
-            entries.len()
-        } else {
-            entries.len() / 2
-        };
-        let mut shelf = self.shelf.lock().unwrap();
-        for entry in &entries[..stored] {
-            shelf.entries.retain(|_, held| held.name != entry.name);
-            let at = shelf.next;
-            shelf.next += 1;
-            shelf.entries.insert(at, entry.clone());
-        }
-        called
-    }
-
-    fn remove(&self, names: &[EntryName]) -> Result<(), HistoryStoreError> {
-        let meanwhile = self.before_remove.lock().unwrap().take();
-        if let Some(meanwhile) = meanwhile {
-            meanwhile();
-        }
-        self.call()?;
-        let names: BTreeSet<_> = names.iter().collect();
-        let mut shelf = self.shelf.lock().unwrap();
-        shelf.entries.retain(|_, held| !names.contains(&held.name));
-        Ok(())
-    }
-
-    fn changes(&self, since: Option<&[u8]>) -> Result<Changes, HistoryStoreError> {
-        self.call()?;
-        let since = since.map_or(0, |bytes| u64::from_be_bytes(bytes.try_into().unwrap()));
-        let shelf = self.shelf.lock().unwrap();
-        let mut page = shelf.entries.range(since..);
-        let entries: Vec<_> = page.by_ref().take(7).collect();
-        let cursor = entries.last().map_or(since, |(at, _)| *at + 1);
-        Ok(Changes {
-            entries: entries
-                .into_iter()
-                .map(|(_, entry)| entry.clone())
-                .collect(),
-            cursor: cursor.to_be_bytes().to_vec(),
-            more: page.next().is_some(),
-        })
-    }
-
-    fn put_media(&self, id: &MediaId, sealed: &[u8]) -> Result<(), HistoryStoreError> {
-        self.call()?;
-        let mut shelf = self.shelf.lock().unwrap();
-        shelf.media.insert(*id, sealed.to_vec());
-        Ok(())
-    }
-
-    fn media(&self, id: &MediaId) -> Result<Option<Vec<u8>>, HistoryStoreError> {
-        self.call()?;
-        Ok(self.shelf.lock().unwrap().media.get(id).cloned())
-    }
-
-    fn remove_media(&self, ids: &[MediaId]) -> Result<(), HistoryStoreError> {
-        self.call()?;
-        let mut shelf = self.shelf.lock().unwrap();
-        for id in ids {
-            shelf.media.remove(id);
-        }
-        Ok(())
-    }
-
-    fn clear(&self) -> Result<(), HistoryStoreError> {
-        self.call()?;
-        let mut shelf = self.shelf.lock().unwrap();
-        shelf.entries.clear();
-        shelf.media.clear();
-        Ok(())
-    }
-}
-
-/// One device's view of a synced key store. What another device adds or
-/// removes shows after `arrive`.
-#[derive(Clone, Default)]
-pub(crate) struct MemoryKeys {
-    shared: Arc<Mutex<Vec<HistoryKey>>>,
-    here: Arc<Mutex<Vec<HistoryKey>>>,
-}
-
-impl MemoryKeys {
-    pub(crate) fn on_another_device(&self) -> Self {
-        Self {
-            shared: self.shared.clone(),
-            here: Arc::default(),
-        }
-    }
-
-    pub(crate) fn arrive(&self) {
-        *self.here.lock().unwrap() = self.shared.lock().unwrap().clone();
-    }
-}
-
-impl HistoryKeys for MemoryKeys {
-    fn all(&self) -> Result<Vec<HistoryKey>, HistoryStoreError> {
-        Ok(self.here.lock().unwrap().clone())
-    }
-
-    fn add(&self, key: &HistoryKey) -> Result<(), HistoryStoreError> {
-        for keys in [&self.shared, &self.here] {
-            let mut keys = keys.lock().unwrap();
-            if !keys.contains(key) {
-                keys.push(key.clone());
-            }
-        }
-        Ok(())
-    }
-
-    fn remove(&self, id: HistoryKeyId) -> Result<(), HistoryStoreError> {
-        for keys in [&self.shared, &self.here] {
-            keys.lock().unwrap().retain(|key| key.id() != id);
-        }
-        Ok(())
-    }
-}
-
 /// One of the person's devices.
 pub(super) struct Device {
     pub(super) history: History,
     me: MemberId,
     pub(super) keys: MemoryKeys,
+    /// Whether it shares its history keys through `keys`.
+    pub(super) shares_keys: bool,
     pub(super) store: MemoryStore,
     pub(super) now: i64,
     pub(super) path: PathBuf,
@@ -300,11 +107,17 @@ impl Device {
             history,
             me: member(id),
             keys,
+            shares_keys: true,
             store,
             now: START,
             path,
             dir,
         }
+    }
+
+    /// The device stops and starts again.
+    pub(super) fn restart(&mut self) {
+        self.history = History::open_at(&self.path, &[self.me.as_bytes()[0]; 32]).unwrap();
     }
 
     pub(super) fn me(&self) -> MemberId {
@@ -376,13 +189,21 @@ impl Device {
 
     pub(super) fn try_sync(&mut self) -> Result<HistorySync, HistoryError> {
         let now = self.now;
+        {
+            let mut latest = self.store.latest.lock().unwrap();
+            *latest = now.max(*latest);
+        }
         self.syncer().sync(now)
     }
 
     pub(super) fn syncer(&mut self) -> Syncer<'_, History> {
         Syncer {
             lent: &mut self.history,
-            keys: &self.keys,
+            keys: if self.shares_keys {
+                KeyRing::Shared(&self.keys)
+            } else {
+                KeyRing::Own
+            },
             store: &self.store,
         }
     }
@@ -458,12 +279,12 @@ pub(crate) fn record_earlier(history: &mut History, message: &MessageRef, by_ms:
 /// Syncs every device until no sync changes anything.
 pub(super) fn settle(devices: &mut [Device]) {
     for _ in 0..12 {
-        let before = devices[0].store.entries();
+        let before = (devices[0].store.entries(), devices[0].store.copies());
         for device in devices.iter_mut() {
             device.keys.arrive();
             while device.sync().more {}
         }
-        if devices[0].store.entries() == before {
+        if (devices[0].store.entries(), devices[0].store.copies()) == before {
             return;
         }
     }

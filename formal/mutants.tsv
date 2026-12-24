@@ -128,3 +128,11 @@ approval-code-names-no-device	device_approval	person-approves-only-a-device-they
 approval-not-asked-for	device_approval	old-messages-go-only-to-the-approved-device,old-messages-stay-secret	get approved(=p, =member_id(me), =device, =shown) in
 approval-counts-for-any-device	device_approval	old-messages-go-only-to-the-approved-device,old-messages-stay-secret	get approved(=p, =member_id(me), =device, =shown) in	get approved(=p, =member_id(me), other, any_code) in
 bundle-from-any-chat	device_approval	new-device-takes-what-its-older-device-gave	let bundle(text) = open_note(me, older, given) in	let bundle(text) = given in
+recovery-copy-tag-not-checked	recovery_backup	restored-key-is-one-an-own-device-sealed,only-an-own-device-closes-a-recovery-key	= (tag = hmac(mk, body)).	= (tag = tag).
+recovery-mac-key-from-the-public-id	recovery_backup	restored-key-is-one-an-own-device-sealed,only-an-own-device-closes-a-recovery-key	letfun mac_key(rk: recovery_key) = hkdf_mac_key(rk).	fun public_key(bitstring): key. letfun mac_key(rk: recovery_key) = public_key(recovery_id(rk)).
+recovery-seed-from-the-public-id	recovery_backup	backup-store-learns-no-text,removed-device-reads-nothing-in-a-later-backup,text-after-a-restore-stays-secret,replaced-recovery-key-opens-nothing-sealed-later	letfun secret_half(rk: recovery_key) = kem_seed(rk).	fun public_seed(bitstring): kemkey. letfun secret_half(rk: recovery_key) = public_seed(recovery_id(rk)).
+restored-device-writes-with-a-restored-key	recovery_backup	text-after-a-restore-stays-secret	let writes_with = fresh in	let writes_with = restored in
+replacement-seals-to-the-old-recovery-key	recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	let seals_to = new_rk in	let seals_to = old_rk in
+replacement-keeps-the-history-key	recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	let writes_after = k in	let writes_after = old in
+device-that-heard-keeps-the-history-key	recovery_backup	replaced-recovery-key-opens-nothing-sealed-later	let writes_after_hearing = made_then in	let writes_after_hearing = old in
+backup-history-key-not-rotated	recovery_backup	removed-device-reads-nothing-in-a-later-backup	let rotated = k in	let rotated = old in

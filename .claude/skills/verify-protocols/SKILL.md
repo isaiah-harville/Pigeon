@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, sealed history, or device approval code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, sealed history, device approval, or recovery key code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -81,6 +81,7 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-client/src/group_relay/coordinator.rs \
   crates/pigeon-core/src/identity/group/invite.rs \
   crates/pigeon-core/src/identity/group/invite/ \
+  crates/pigeon-core/src/identity/backup.rs \
   crates/pigeon-core/src/identity/group/hpke.rs \
   crates/pigeon-core/src/identity/group/reply.rs \
   crates/pigeon-core/src/identity/group/request.rs \
@@ -98,6 +99,7 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-client/src/history/ \
   crates/pigeon-client/src/client/history.rs \
   crates/pigeon-client/src/client/approval/ \
+  crates/pigeon-client/src/client/history/ \
   crates/pigeon-client/src/client/observed.rs \
   crates/pigeon-client/src/client/person_events.rs \
   formal/ scripts/verify-protocols.sh
@@ -127,7 +129,8 @@ a new writer of `joined`, or code that acts for a person without `speaks_through
 `EntryKeys::encrypt` or `Merge::apply`, a new way to import history, or a check of
 who changed a message that does not ask `may_change`; and a new caller of
 `hand_over` or `start_sending`, or a new way for an `Answer` to become
-`Approved`. If nothing
+`Approved`; and a new caller of `seal_to_backup`, or a new place that takes a history key
+from a recovery copy. If nothing
 covered changed, run the check once (step 2) and stop.
 
 ## Coverage record
@@ -183,10 +186,13 @@ covered changed, run the check once (step 2) and stop.
 | `copy-comes-from-a-device-the-owner-added`, `copy-is-what-an-own-device-sent` | `device_list.pv` `Device` and `DeviceReads` | `persons/sending.rs`: `stage_to_own_devices`, `stage_copy`; `persons/waiting.rs`: `stage_send_waiting`; `pairwise/applications.rs`: `stage_receive_application` (the `from_own_device` check) |
 | `device-joins-only-an-account-it-named`, `device-joins-only-an-account-that-lists-it` | `device_list.pv` `Device` and `Client` | `directory/person.rs`: `Person::speaks_through`; `client/transaction/persons/mod.rs`: `claimed`, `stage_set_own_account`; `persons/header.rs`: `person_header`, `stage_receive_header`, `stage_join` |
 | `device-shows-only-payloads-for-its-account` | `device_list.pv` `DeviceReads` | `client/transaction/persons/header.rs`: `stage_receive_header` |
-| `store-learns-no-text`, `removed-device-reads-nothing-under-the-new-key`, `entry-opens-only-under-its-own-name`, `imported-message-is-one-its-sender-sent`, `imported-edit-is-the-senders-own` | `sealed_history.pv` | `crates/pigeon-client/src/history/key.rs`: `EntryKeys::derive`, `encrypt`, `decrypt`; `history/seal.rs`: `seal`, `open`, `associated_data`; `history/fact.rs`: `may_change`; `history/sync.rs`: `import_one`; `history/merge.rs`: `apply_new`; `crates/pigeon-client/src/client/history.rs`: `observe`, `record`; `client/observed.rs`: `observed`, `direct` |
+| `store-learns-no-text`, `removed-device-reads-nothing-under-the-new-key`, `entry-opens-only-under-its-own-name`, `imported-message-is-one-its-sender-sent`, `imported-edit-is-the-senders-own` | `sealed_history.pv` | `crates/pigeon-client/src/history/key.rs`: `EntryKeys::derive`, `encrypt`, `decrypt`; `history/seal.rs`: `seal`, `open`, `associated_data`; `history/fact.rs`: `may_change`; `history/intake.rs`: `import_one`; `history/merge.rs`: `apply_new`; `crates/pigeon-client/src/client/history.rs`: `observe`, `record`; `client/observed.rs`: `observed`, `direct` |
 | `store-cannot-tell-which-message-an-entry-is` | `sealed_history_names.pv` | `history/key.rs`: `mac`; `history/seal.rs`: `EntryKeys::name`; `history/fact.rs`: `MessageRef::fact_id`, `HistoryFact::id` |
 | `person-approves-only-a-device-they-hold` | `device_approval.pv` `Older`, `New`, and `User` | `crates/pigeon-client/src/client/approval/code.rs`: `commitment`, `code`; `approval/handshake.rs`: `start_over`, `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`; `approval/mod.rs`: `pending_approvals`, `history_codes`, `approve_history` |
 | `old-messages-go-only-to-the-approved-device`, `old-messages-stay-secret`, `new-device-takes-what-its-older-device-gave` | `device_approval.pv` `Older` and `New` | `approval/mod.rs`: `approve_history`, `current_requests`; `approval/transfer.rs`: `sending`, `next_upload`, `tell_of_bundles`, `hear_bundle`, `fetched`; `crates/pigeon-core/src/client/transaction/persons/history_notes.rs`: `stage_tell_device_of_history`; `client/transaction/pairwise/applications.rs`: the `from_own_device` check |
+| `backup-store-learns-no-text`, `removed-device-reads-nothing-in-a-later-backup`, `restored-key-is-one-an-own-device-sealed` | `recovery_backup.pv` `KeepCopy` and `Restore` | `crates/pigeon-client/src/history/recovery/key.rs`: `keypair`, `setup`; `recovery/setup.rs`: `seal_copy`, `read`, `open`; `recovery/steps.rs`: `keep_recovery_copy`, `restore_backup`; `crates/pigeon-core/src/identity/backup.rs`: `BackupKeypair::open`, `seal_to_backup` |
+| `text-after-a-restore-stays-secret` | `recovery_backup.pv` `Restore` | `recovery/steps.rs`: `restore_backup`, `make_wanted_key`; `history/sync.rs`: `sync` |
+| `replaced-recovery-key-opens-nothing-sealed-later`, `only-an-own-device-closes-a-recovery-key` | `recovery_backup.pv` `Close`, `Hear`, and the replacing person | `recovery/state.rs`: `confirm_recovery_key`, `settle_recovery`; `recovery/setup.rs`: `seal_notice`, `notice`; `recovery/steps.rs`: `close_recovery_keys`, `make_wanted_key` |
 
 ## 2. Run the check
 

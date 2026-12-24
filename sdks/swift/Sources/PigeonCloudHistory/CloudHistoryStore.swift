@@ -16,6 +16,9 @@ public actor CloudHistoryStore {
   private let database: any CloudDatabase
   private let container: String
   let zone: CKRecordZone.ID
+  /// Apart from the entries, so that emptying those leaves a recovery key
+  /// working, and so that reading every copy stays one small request.
+  let recoveryZone: CKRecordZone.ID
   private let subscriptionID: String
   private let now: @Sendable () -> Date
   /// The iCloud user the client last asked about. Nothing is written for
@@ -41,6 +44,7 @@ public actor CloudHistoryStore {
     self.database = database
     self.now = now
     zone = CKRecordZone.ID(zoneName: "pigeon-history-\(tag)")
+    recoveryZone = CKRecordZone.ID(zoneName: "pigeon-history-recovery-\(tag)")
     subscriptionID = "pigeon-history-\(tag)"
   }
 
@@ -71,15 +75,20 @@ extension CloudHistoryStore: HistoryStore {
     return Data("\(container)\n\(name)".utf8)
   }
 
-  /// Makes the zone again after the user deleted it or reset their encrypted
+  /// Makes the zones again after the user deleted them or reset their encrypted
   /// data. Apple's guide asks for a new zone in both cases.
   public func restore() async throws {
+    try await restore(zone)
+    try await restore(recoveryZone)
+  }
+
+  private func restore(_ zone: CKRecordZone.ID) async throws {
     do {
-      _ = try await page(since: nil, limit: 1)
+      _ = try await page(of: zone, since: nil, limit: 1)
     } catch CloudFailure.erased {
-      try await ask { try await $0.create(self.zone) }
+      try await ask { try await $0.create(zone) }
     } catch CloudFailure.reset {
-      try await replaceZone()
+      try await replace(zone)
     } catch CloudFailure.noZone {
       return
     } catch {
@@ -88,7 +97,7 @@ extension CloudHistoryStore: HistoryStore {
   }
 
   public func put(entries: [HistoryEntry]) async throws {
-    try await save(entries.map { CloudRecord.record(of: $0, in: zone) })
+    try await save(entries.map { CloudRecord.record(of: $0, in: zone) }, in: zone)
   }
 
   public func remove(names: [Data]) async throws {
@@ -102,9 +111,9 @@ extension CloudHistoryStore: HistoryStore {
     do {
       let page: CloudPage
       do {
-        page = try await self.page(since: since, limit: CloudLimits.page)
+        page = try await self.page(of: zone, since: since, limit: CloudLimits.page)
       } catch CloudFailure.tokenExpired {
-        page = try await self.page(since: nil, limit: CloudLimits.page)
+        page = try await self.page(of: zone, since: nil, limit: CloudLimits.page)
       }
       return HistoryChanges(
         entries: page.records.compactMap(CloudRecord.entry), cursor: page.token, more: page.more)
@@ -121,7 +130,7 @@ extension CloudHistoryStore: HistoryStore {
       try sealed.write(to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
     }
     defer { try? FileManager.default.removeItem(at: file) }
-    try await save([CloudRecord.record(ofMedia: id, at: file, in: zone)])
+    try await save([CloudRecord.record(ofMedia: id, at: file, in: zone)], in: zone)
   }
 
   public func media(id: Data) async throws -> Data? {
@@ -142,36 +151,65 @@ extension CloudHistoryStore: HistoryStore {
 
   public func clear() async throws {
     try await checkUser()
-    try await replaceZone()
+    try await replace(zone)
+  }
+
+  public func recoveryCopies() async throws -> [RecoveryCopy] {
+    var copies: [RecoveryCopy] = []
+    var since: Data?
+    var more = true
+    do {
+      while more {
+        let page = try await page(of: recoveryZone, since: since, limit: CloudLimits.page)
+        copies += page.records.compactMap(CloudRecord.recoveryCopy)
+        since = page.token
+        more = page.more
+      }
+      return copies
+    } catch CloudFailure.noZone {
+      return []
+    } catch {
+      throw CloudFailure(error).storeError
+    }
+  }
+
+  public func putRecoveryCopy(_ copy: RecoveryCopy) async throws {
+    try await save([CloudRecord.record(of: copy, in: recoveryZone)], in: recoveryZone)
+  }
+
+  public func removeRecoveryCopies(names: [Data]) async throws {
+    try await delete(names.map { CloudRecord.entryID($0, in: recoveryZone) })
   }
 }
 
 extension CloudHistoryStore {
-  private func page(since: Data?, limit: Int) async throws -> CloudPage {
+  private func page(
+    of zone: CKRecordZone.ID, since: Data?, limit: Int
+  ) async throws -> CloudPage {
     try await call { database in
       try await database.changes(
-        in: self.zone, since: since, fields: CloudRecord.entryFields, limit: limit)
+        in: zone, since: since, fields: CloudRecord.entryFields, limit: limit)
     }
   }
 
-  private func replaceZone() async throws {
+  private func replace(_ zone: CKRecordZone.ID) async throws {
     do {
-      try await call { try await $0.delete(self.zone) }
+      try await call { try await $0.delete(zone) }
     } catch CloudFailure.noZone, CloudFailure.erased, CloudFailure.reset {
     } catch {
       throw CloudFailure(error).storeError
     }
-    try await ask { try await $0.create(self.zone) }
+    try await ask { try await $0.create(zone) }
   }
 
   /// Returns once every record is stored. The first write makes the zone.
-  private func save(_ records: [CKRecord]) async throws {
+  private func save(_ records: [CKRecord], in zone: CKRecordZone.ID) async throws {
     guard !records.isEmpty else { return }
     try await checkUser()
     do {
       try await modify(CloudLimits.batches(of: records), deleting: false)
     } catch CloudFailure.noZone {
-      try await ask { try await $0.create(self.zone) }
+      try await ask { try await $0.create(zone) }
       do {
         try await modify(CloudLimits.batches(of: records), deleting: false)
       } catch {

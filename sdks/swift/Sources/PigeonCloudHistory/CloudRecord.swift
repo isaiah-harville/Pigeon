@@ -10,6 +10,7 @@ import PigeonClientSDK
 enum CloudRecord {
   static let entryType = "PigeonHistoryEntry"
   static let mediaType = "PigeonHistoryMedia"
+  static let recoveryType = "PigeonHistoryRecovery"
   static let entryFields = [keyField, sealedField]
   private static let keyField = "key"
   private static let sealedField = "sealed"
@@ -40,6 +41,20 @@ enum CloudRecord {
       let sealed = record[sealedField] as? Data
     else { return nil }
     return HistoryEntry(name: name, keyId: key, bytes: sealed)
+  }
+
+  static func record(of copy: RecoveryCopy, in zone: CKRecordZone.ID) -> CKRecord {
+    let record = CKRecord(recordType: recoveryType, recordID: entryID(copy.name, in: zone))
+    record[sealedField] = copy.bytes
+    return record
+  }
+
+  static func recoveryCopy(_ record: CKRecord) -> RecoveryCopy? {
+    guard record.recordType == recoveryType,
+      let name = Data(hex: record.recordID.recordName),
+      let sealed = record[sealedField] as? Data
+    else { return nil }
+    return RecoveryCopy(name: name, bytes: sealed)
   }
 
   static func record(ofMedia id: Data, at file: URL, in zone: CKRecordZone.ID) -> CKRecord {

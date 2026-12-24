@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pigeon_client::history::{
-    self, Changes, EntryName, HistoryKey, HistoryKeyId, HistoryKeys, MediaId, SealedEntry,
+    self, Changes, EntryName, HistoryKey, HistoryKeyId, HistoryKeys, MediaId, RecoverySetup,
+    SealedEntry,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
@@ -88,9 +89,19 @@ pub struct HistoryChanges {
     pub more: bool,
 }
 
+/// One device's history keys, sealed to the user's recovery key. It shows when
+/// it was written, and which copies belong to one recovery key.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RecoveryCopy {
+    /// 16 bytes.
+    pub name: Vec<u8>,
+    pub bytes: Vec<u8>,
+}
+
 /// Where the user's devices keep their history keys. **Whoever gets a key can
 /// read the history sealed under it**, so only the user's own devices may read
-/// this store. Keys are added and removed, never changed.
+/// this store. Keys are added and removed, never changed. What a device needs
+/// to seal to a recovery key is one of them too.
 ///
 /// The client calls it from a thread of its own, where it may block. It must
 /// not call the client.
@@ -156,8 +167,21 @@ pub enum HistoryStoreCall {
     RemoveMedia {
         ids: Vec<Vec<u8>>,
     },
-    /// Delete every entry and all media.
+    /// Delete every entry and all media, and leave the recovery copies.
     Clear,
+    /// Give every recovery copy, all of them each time. The client asks this
+    /// and the next two only when the user has a recovery key. Keep copies for
+    /// as long as entries: without one, a recovery key opens nothing. A store
+    /// without them fails with `Unavailable`.
+    RecoveryCopies,
+    /// File a copy under its name, replacing one already there.
+    PutRecoveryCopy {
+        copy: RecoveryCopy,
+    },
+    /// Delete the named copies. Ignore a name that is not there.
+    RemoveRecoveryCopies {
+        names: Vec<Vec<u8>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -173,6 +197,9 @@ pub enum HistoryStoreAnswer {
     /// Nothing when the store does not have it.
     Media {
         sealed: Option<Vec<u8>>,
+    },
+    RecoveryCopies {
+        copies: Vec<RecoveryCopy>,
     },
 }
 
@@ -217,16 +244,20 @@ pub enum HistoryOption {
 
 pub(super) struct ForeignKeys(pub(super) Arc<dyn HistoryKeyStore>);
 
+impl ForeignKeys {
+    fn read<T>(
+        &self,
+        read: impl Fn(&[u8]) -> Option<T>,
+    ) -> Result<Vec<T>, history::HistoryStoreError> {
+        let keys = self.0.all_keys()?.into_iter().map(Zeroizing::new);
+        Ok(keys.filter_map(|key| read(&key)).collect())
+    }
+}
+
 impl HistoryKeys for ForeignKeys {
     /// A key in a format this version does not know is as good as missing.
     fn all(&self) -> Result<Vec<HistoryKey>, history::HistoryStoreError> {
-        Ok(self
-            .0
-            .all_keys()?
-            .into_iter()
-            .map(Zeroizing::new)
-            .filter_map(|key| HistoryKey::from_secret_bytes(&key))
-            .collect())
+        self.read(HistoryKey::from_secret_bytes)
     }
 
     fn add(&self, key: &HistoryKey) -> Result<(), history::HistoryStoreError> {
@@ -236,6 +267,19 @@ impl HistoryKeys for ForeignKeys {
 
     fn remove(&self, id: HistoryKeyId) -> Result<(), history::HistoryStoreError> {
         Ok(self.0.remove_key(id.0.to_vec())?)
+    }
+
+    fn recovery(&self) -> Result<Vec<RecoverySetup>, history::HistoryStoreError> {
+        self.read(RecoverySetup::from_secret_bytes)
+    }
+
+    fn add_recovery(&self, setup: &RecoverySetup) -> Result<(), history::HistoryStoreError> {
+        let secret = setup.to_secret_bytes().to_vec();
+        Ok(self.0.add_key(setup.id().to_vec(), secret)?)
+    }
+
+    fn remove_recovery(&self, id: [u8; 16]) -> Result<(), history::HistoryStoreError> {
+        Ok(self.0.remove_key(id.to_vec())?)
     }
 }
 
@@ -344,6 +388,37 @@ impl history::HistoryStore for ForeignStore {
 
     fn clear(&self) -> Result<(), history::HistoryStoreError> {
         self.run(HistoryStoreCall::Clear)
+    }
+
+    fn recovery_copies(&self) -> Result<Vec<history::RecoveryCopy>, history::HistoryStoreError> {
+        match self.ask(HistoryStoreCall::RecoveryCopies)? {
+            HistoryStoreAnswer::RecoveryCopies { copies } => Ok(copies
+                .into_iter()
+                .filter_map(|copy| {
+                    Some(history::RecoveryCopy {
+                        name: copy.name.try_into().ok()?,
+                        bytes: copy.bytes,
+                    })
+                })
+                .collect()),
+            _ => Err(odd_answer()),
+        }
+    }
+
+    fn put_recovery_copy(
+        &self,
+        copy: &history::RecoveryCopy,
+    ) -> Result<(), history::HistoryStoreError> {
+        let copy = RecoveryCopy {
+            name: copy.name.to_vec(),
+            bytes: copy.bytes.clone(),
+        };
+        self.run(HistoryStoreCall::PutRecoveryCopy { copy })
+    }
+
+    fn remove_recovery_copies(&self, names: &[[u8; 16]]) -> Result<(), history::HistoryStoreError> {
+        let names = names.iter().map(|name| name.to_vec()).collect();
+        self.run(HistoryStoreCall::RemoveRecoveryCopies { names })
     }
 }
 

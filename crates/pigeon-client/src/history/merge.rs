@@ -267,24 +267,31 @@ impl Merge<'_> {
         origin: HistoryOrigin,
     ) -> Result<Applied, HistoryError> {
         let HistoryFact::HistoryDeleted {
-            at_ms, dead_keys, ..
+            id,
+            at_ms,
+            dead_keys,
         } = &fact
         else {
             return Ok(Applied::Refused);
         };
         let at_ms = *at_ms;
+        if self.state.recovery.passed_wipes.contains(id) {
+            return Ok(Applied::Kept);
+        }
+        let asked_here = origin == HistoryOrigin::ThisDevice;
+        self.state.recovery.note_wipe(*id, at_ms, asked_here);
         if self.rows.get(fact.id())?.is_some() {
             self.store(fact, origin)?;
             return Ok(Applied::Kept);
         }
         self.state.deleted_up_to_ms = self.state.deleted_up_to_ms.max(Some(at_ms));
+        self.state.takes_after_ms = self.state.takes_after_ms.max(Some(at_ms));
         for key in dead_keys {
             if !self.state.dead_keys.contains(key) {
                 self.state.dead_keys.push(*key);
             }
         }
         self.state.waiting.retain(|key| !dead_keys.contains(key));
-        let asked_here = origin == HistoryOrigin::ThisDevice;
         let mut messages = BTreeSet::new();
         let mut registers = Vec::new();
         let mut handed_over = Vec::new();
@@ -341,6 +348,14 @@ impl Merge<'_> {
     /// Forgets the deletions that were meant for one store, so that they touch
     /// nothing in another. What was deleted here stays deleted here.
     pub(super) fn leave_store(&mut self) -> Result<(), HistoryError> {
+        self.rows.forget_removals()?;
+        self.forget_wipe()
+    }
+
+    /// Forgets that this person once deleted everything, so that it touches
+    /// nothing in a backup this device was no part of. The messages stay gone.
+    /// A deletion that never reached the store retires no keys.
+    pub(super) fn forget_wipe(&mut self) -> Result<(), HistoryError> {
         let mut markers = Vec::new();
         self.rows.each(|held| {
             if matches!(held.fact, HistoryFact::HistoryDeleted { .. }) {
@@ -348,10 +363,16 @@ impl Merge<'_> {
             }
         })?;
         for marker in markers {
+            if let HistoryFact::HistoryDeleted { id, dead_keys, .. } = &marker {
+                self.state.recovery.passed_wipes.push(*id);
+                if self.state.wipe.as_ref().map(|key| key.id().0) == Some(*id) {
+                    self.state.dead_keys.retain(|key| !dead_keys.contains(key));
+                }
+            }
             self.rows.delete(&marker)?;
         }
-        self.rows.forget_removals()?;
         self.state.wipe = None;
+        self.state.recovery.wipe = None;
         self.state.deleted_up_to_ms = None;
         Ok(())
     }

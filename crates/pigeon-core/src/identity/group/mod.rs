@@ -1,4 +1,4 @@
-mod hpke;
+pub(super) mod hpke;
 mod invite;
 mod material;
 mod reply;

@@ -8,12 +8,15 @@ nonisolated extension FakeEngine {
   func approveHistory(device _: String, code _: String) throws { throw historyIsOff }
   func askForOldMessages(name _: String, model _: String) throws { throw historyIsOff }
   func clearHistory(conversation _: HistoryConversation) throws { throw historyIsOff }
+  func confirmRecoveryKey(typed _: String) throws { throw historyIsOff }
+  func createRecoveryKey() throws -> String { throw historyIsOff }
   func declineHistory(device _: String) throws { throw historyIsOff }
   func deleteAllHistory() throws { throw historyIsOff }
   func deleteHistoryMessage(message _: HistoryMessageRef) throws { throw historyIsOff }
   func fetchHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path _: String)
     async throws
   { throw historyIsOff }
+  func findHistoryBackup(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func historyCodes() throws -> [HistoryCode] { throw historyIsOff }
   func historyContacts() throws -> [HistoryContact] { throw historyIsOff }
   func historyConversations() throws -> [HistoryConversation] { throw historyIsOff }
@@ -30,12 +33,16 @@ nonisolated extension FakeEngine {
     async throws
   { throw historyIsOff }
   func pendingApprovals() throws -> [DeviceApproval] { throw historyIsOff }
+  func recoveryStatus() throws -> RecoveryStatus { throw historyIsOff }
   func restartHistoryStore() async throws { throw historyIsOff }
+  func restoreHistory(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func rotateHistoryKey() async throws { throw historyIsOff }
   func searchHistory(
     query _: String, conversation _: HistoryConversation?, before _: Data?, limit _: UInt32
   ) throws -> HistorySearchPage { throw historyIsOff }
   func syncHistory() async throws -> HistorySync { throw historyIsOff }
+  func turnOffRecovery() throws { throw historyIsOff }
+  func useBackedUpHistory(store _: HistoryStoreHandler) throws { throw historyIsOff }
   func useHistory(option _: HistoryOption) throws { throw historyIsOff }
   func useSharedHistory(keys _: HistoryKeyStore, store _: HistoryStoreHandler) throws {
     throw historyIsOff

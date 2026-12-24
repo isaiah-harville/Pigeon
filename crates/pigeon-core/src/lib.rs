@@ -49,12 +49,13 @@ pub use group::{
     coordinator_receipt_transcript, relay_capability_id, validate_transition,
 };
 pub use identity::{
-    CONTACT_CARD_VERSION, ContactCard, GroupInviteInbox, GroupInviteIntent, GroupInviteMode,
-    GroupInviteReply, GroupInviteReplyInbox, GroupInviteReplyStatus, GroupInviteTicket,
-    GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys, IdentityError, IdentityPurpose, MemberId,
-    MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES,
-    SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair, SigningPublicKey,
-    mailbox_address, mailbox_challenge_transcript, safety_number,
+    BACKUP_PUBLIC_KEY_BYTES, BackupKeypair, CONTACT_CARD_VERSION, ContactCard, GroupInviteInbox,
+    GroupInviteIntent, GroupInviteMode, GroupInviteReply, GroupInviteReplyInbox,
+    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
+    GroupMemberKeys, IdentityError, IdentityPurpose, MemberId, MlsIdentityBinding,
+    ReservedKeyPackage, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES,
+    SecureIdentity, Signature, SigningKeypair, SigningPublicKey, mailbox_address,
+    mailbox_challenge_transcript, safety_number, seal_to_backup,
 };
 pub use message_change::{
     DELETE_WINDOW_MS, EDIT_WINDOW_MS, MAX_KEPT_EDIT_VERSIONS, MAX_READ_RECEIPT_IDS, MessageChange,

@@ -3,6 +3,7 @@
 //! Root identity and every protocol derived from it live here: the MLS leaf
 //! binding, contact cards, safety numbers, and group invites.
 
+mod backup;
 mod boundary;
 mod contact;
 mod group;
@@ -10,6 +11,7 @@ mod mls;
 mod mls_leaf;
 mod signing;
 
+pub use backup::{BACKUP_PUBLIC_KEY_BYTES, BackupKeypair, seal_to_backup};
 pub use boundary::{IdentityError, IdentityPurpose, SecureIdentity};
 pub use contact::{
     CONTACT_CARD_VERSION, ContactCard, mailbox_address, mailbox_challenge_transcript, safety_number,

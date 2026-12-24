@@ -6,6 +6,9 @@
 //! noted before the core sends it, so a crash at any point loses nothing and
 //! records nothing twice.
 
+mod contacts;
+mod recovery;
+
 use std::sync::Arc;
 
 use pigeon_core::{
@@ -13,13 +16,15 @@ use pigeon_core::{
 };
 use prost::Message;
 
+pub use recovery::{find_history_backup, restore_history};
+
 use super::contact_steps::stopped_here;
 use super::observed::{direct, group, observed, recipient, text};
 use super::{Client, ClientError, now_ms};
 use crate::history::record::{Author, Observed};
 use crate::history::{
     Conversation, History, HistoryError, HistoryKeyId, HistoryKeys, HistoryOption, HistoryStore,
-    HistorySync, Lend, MessageRef, Syncer, UnfinishedSend,
+    HistorySync, KeyRing, Lend, MessageRef, Syncer, UnfinishedSend,
 };
 
 /// The history in use, and the store it is exchanged with.
@@ -28,7 +33,8 @@ pub(super) struct Kept {
     option: HistoryOption,
 }
 
-type Stored = (Arc<dyn HistoryKeys>, Arc<dyn HistoryStore>);
+/// The keys the person's devices share, if they do, and the store.
+pub(super) type Stored = (Option<Arc<dyn HistoryKeys>>, Arc<dyn HistoryStore>);
 
 /// Lends the client for one short step at a time. The functions below wait for
 /// a history store only between steps, so a slow store holds up no message. A
@@ -53,7 +59,7 @@ impl LendClient for Client {
     }
 }
 
-struct LentHistory<'a, L>(&'a mut L);
+pub(super) struct LentHistory<'a, L>(pub(super) &'a mut L);
 
 impl<L: LendClient> Lend for LentHistory<'_, L> {
     type Error = L::Error;
@@ -78,14 +84,15 @@ const NO_STORE: ClientError = ClientError::NotAllowed(
 );
 
 /// Exchanges sealed entries with the store of [`HistoryOption::Store`]: takes
-/// what the person's other devices put there, then sends what it lacks. A host
+/// what the person's other devices put there, then sends what it lacks. With
+/// [`HistoryOption::Backup`] it only sends, apart from a restore. A host
 /// calls it after it opens the client, when the store reports a change, and
 /// after it recorded something. An error leaves every entry waiting for the
 /// next call.
 ///
 /// Run this and the other functions that take a [`LendClient`] one at a time.
 pub fn sync_history<L: LendClient>(client: &mut L) -> Result<HistorySync, L::Error> {
-    let (keys, store) = client.step(|client| {
+    let stored = client.step(|client| {
         let stored = client.history_store()?;
         let contacts = client.contact_facts()?;
         let me = client.member_id();
@@ -93,15 +100,15 @@ pub fn sync_history<L: LendClient>(client: &mut L) -> Result<HistorySync, L::Err
         history.record_contacts(&me, contacts, now_ms())?;
         Ok(stored)
     })?;
-    syncer(&mut LentHistory(client), &keys, &store).sync(now_ms())
+    syncer(&mut LentHistory(client), &stored).sync(now_ms())
 }
 
 /// Makes a new history key for every later entry, for when one of the person's
 /// devices is removed. It does not close what that device could already open,
 /// nor help while the key store still reaches that device.
 pub fn rotate_history_key<L: LendClient>(client: &mut L) -> Result<HistoryKeyId, L::Error> {
-    let (keys, store) = client.step(|client| client.history_store())?;
-    syncer(&mut LentHistory(client), &keys, &store).rotate_key(now_ms())
+    let stored = client.step(|client| client.history_store())?;
+    syncer(&mut LentHistory(client), &stored).rotate_key(now_ms())
 }
 
 /// Goes on with the history store after [`HistoryError::OtherOwner`] or
@@ -109,8 +116,8 @@ pub fn rotate_history_key<L: LendClient>(client: &mut L) -> Result<HistoryKeyId,
 /// The next sync sends it everything this device holds, so ask the user first.
 /// Deletions that had not reached another account's store never do.
 pub fn restart_history_store<L: LendClient>(client: &mut L) -> Result<(), L::Error> {
-    let (keys, store) = client.step(|client| client.history_store())?;
-    syncer(&mut LentHistory(client), &keys, &store).restart()
+    let stored = client.step(|client| client.history_store())?;
+    syncer(&mut LentHistory(client), &stored).restart()
 }
 
 /// Brings history's copy of an attachment from the store, for
@@ -124,18 +131,17 @@ pub fn fetch_history_attachment<L: LendClient>(
     if missing.is_empty() {
         return Ok(());
     }
-    let (keys, store) = client.step(|client| client.history_store())?;
-    syncer(&mut LentHistory(client), &keys, &store).fetch_media(message, index, missing)
+    let stored = client.step(|client| client.history_store())?;
+    syncer(&mut LentHistory(client), &stored).fetch_media(message, index, missing)
 }
 
-fn syncer<'a, L: Lend>(
-    lent: &'a mut L,
-    keys: &'a Arc<dyn HistoryKeys>,
-    store: &'a Arc<dyn HistoryStore>,
-) -> Syncer<'a, L> {
+pub(super) fn syncer<'a, L: Lend>(lent: &'a mut L, (keys, store): &'a Stored) -> Syncer<'a, L> {
     Syncer {
         lent,
-        keys: &**keys,
+        keys: match keys {
+            Some(keys) => KeyRing::Shared(&**keys),
+            None => KeyRing::Own,
+        },
         store: &**store,
     }
 }
@@ -169,14 +175,22 @@ impl Client {
         self.history.as_mut().map(|kept| &mut kept.history)
     }
 
-    fn history_store(&self) -> Result<Stored, ClientError> {
+    pub(super) fn history_store(&self) -> Result<Stored, ClientError> {
         match &self.history {
             Some(Kept {
                 option: HistoryOption::Store { keys, store },
                 ..
-            }) => Ok((keys.clone(), store.clone())),
+            }) => Ok((Some(keys.clone()), store.clone())),
+            Some(Kept {
+                option: HistoryOption::Backup { store },
+                ..
+            }) => Ok((None, store.clone())),
             _ => Err(NO_STORE),
         }
+    }
+
+    pub(super) fn stored_history(&self) -> Result<&History, ClientError> {
+        self.history().ok_or(NO_STORE)
     }
 
     /// What history keeps of a core event. Nothing when it is off.
