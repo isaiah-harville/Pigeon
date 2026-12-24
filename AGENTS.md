@@ -96,7 +96,8 @@ deleted; do not reintroduce it.
   links to, so that apps can add the repository by URL. The `SDK release` workflow
   writes the zip's checksum and the generated bindings into the release commit,
   never into `main` (`docs/RELEASING.md`). The Rust, Swift, and Python SDKs share one
-  version and the tags `v<version>`; tag the app `ios-v<version>`.
+  version and the tags `v<version>`. The `iOS app release` workflow drafts app
+  releases, tagged `ios-v<version>`.
   A second library in the package, `PigeonCloudHistory`, keeps sealed history in the
   user's private CloudKit database (`CloudHistoryStore`) under keys in iCloud Keychain
   (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. The

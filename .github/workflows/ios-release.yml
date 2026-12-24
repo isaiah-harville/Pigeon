@@ -1,0 +1,33 @@
+name: iOS app release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full hash of the commit the app was built from, on any branch"
+        required: true
+
+concurrency:
+  group: ios-release
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Draft the release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Check the commit's version and draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_COMMIT: ${{ inputs.commit }}
+        run: scripts/draft-ios-release.sh "$APP_COMMIT"
