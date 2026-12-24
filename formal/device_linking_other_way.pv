@@ -1,0 +1,153 @@
+(* device_linking.pv the other way round: the device that the person has cannot
+   scan, so it shows the QR code, and the new one scans it and shows the code
+   (docs/design/linked-devices.md). A device takes part in one link at a time, in
+   one direction, so each has a model of its own. Runs that mix the two are not
+   covered.
+
+   The attacker, the grinding of codes, and what a note stands for are as in
+   device_linking.pv.
+
+   Code:
+   - crates/pigeon-client/src/client/device_code.rs `commitment`, `code`.
+   - crates/pigeon-client/src/client/linking/offer.rs `encode`, `decode`.
+   - crates/pigeon-client/src/client/linking/other_way.rs
+     `offer_link_as_existing`, `scan_link_as_new`, `hear_link_request`,
+     `say_link_hello`.
+   - crates/pigeon-client/src/client/linking/codes.rs `enter_link_code`,
+     mod.rs `confirm_link`, and handshake.rs `hear_link_hello`,
+     `hear_link_challenge`, `hear_link_reveal`, `hear_code_typed`,
+     `hear_link_consent`. *)
+
+(* A process takes one message for each input. Without this ProVerif would let
+   a new device answer two scanners with one QR code. *)
+set preciseActions = true.
+
+free net: channel.
+
+type identity.
+type member.
+type person.
+
+fun member_id(identity): member.
+
+(* A note in the chat between two members: sender, recipient, content. *)
+fun note(identity, member, bitstring): bitstring.
+reduc forall a: identity, b: identity, m: bitstring;
+  open_note(b, member_id(a), note(a, member_id(b), m)) = m.
+
+(* crates/pigeon-core/proto/pigeon/wire/v1/linked_devices.proto LinkNote. *)
+fun hello(bitstring, member, bitstring): bitstring [data].
+fun challenge(bitstring): bitstring [data].
+fun reveal(bitstring): bitstring [data].
+fun consent(member, member): bitstring [data].
+fun request(bitstring): bitstring [data].
+const typed: bitstring [data].
+
+(* What the commitment and the code name besides the nonces: the device that
+   links, the new one, and the first device, which is the person's id. *)
+letfun devices(linker: member, new_device: member, person_id: member) =
+  (linker, new_device, person_id).
+
+(* SHA-256 under pigeon.device-linking.commit.v1. *)
+fun commitment(bitstring, bitstring): bitstring.
+(* HKDF-SHA-384 under pigeon.device-linking.code.v1, cut to three numbers. *)
+fun code(bitstring, bitstring, bitstring): bitstring.
+fun grind_linker(bitstring, bitstring, bitstring): bitstring.
+fun grind_new(bitstring, bitstring, bitstring): bitstring.
+equation forall d: bitstring, n: bitstring, c: bitstring;
+  code(d, grind_linker(d, n, c), n) = c.
+equation forall d: bitstring, n: bitstring, c: bitstring;
+  code(d, n, grind_new(d, n, c)) = c.
+
+(* A QR code on the screen of the device a person has. *)
+table qr_of_existing(person, member, bitstring).
+(* A code on the screen of a person's new device. *)
+table shown_on_new(person, member, bitstring).
+
+event Owns(person, member).
+event Agreed(person, member, member, member).
+event Linked(person, member, member).
+(* As Agreed, also if the person was led to scan a stranger's code. *)
+event AgreedToAnyCode(person, member, member, member).
+
+(* The device that the person has cannot scan, so it shows the QR code. It answers
+   the first device that has the secret, and asks for the code. *)
+let ExistingShows(p: person, me: identity) =
+  ! new seen: bitstring;
+    insert qr_of_existing(p, member_id(me), seen);
+    out(net, seen);
+    in(net, device: member);
+    in(net, asked: bitstring);
+    let request(=seen) = open_note(me, device, asked) in
+    new nonce: bitstring;
+    let names = devices(member_id(me), device, member_id(me)) in
+    out(net, note(me, device, hello(seen, member_id(me), commitment(names, nonce))));
+    in(net, answered: bitstring);
+    let challenge(new_nonce) = open_note(me, device, answered) in
+    out(net, note(me, device, reveal(nonce)));
+    let wanted = code(names, nonce, new_nonce) in
+    get shown_on_new(=p, typed_from, =wanted) in
+    out(net, note(me, device, typed));
+    in(net, agreed: bitstring);
+    let consent(first, by) = open_note(me, device, agreed) in
+    if (first, by) = (member_id(me), member_id(me)) then
+    event Linked(p, member_id(me), device).
+
+(* It shows the code, and agrees once the other device says that it was typed. *)
+let ScanAsNew(p: person, me: identity, linker: member, seen: bitstring) =
+  out(net, note(me, linker, request(seen)));
+  in(net, first_note: bitstring);
+  let hello(=seen, first, opened_later) = open_note(me, linker, first_note) in
+  new new_nonce: bitstring;
+  out(net, note(me, linker, challenge(new_nonce)));
+  in(net, second_note: bitstring);
+  let reveal(nonce) = open_note(me, linker, second_note) in
+  let names = devices(linker, member_id(me), first) in
+  if opened_later = commitment(names, nonce) then
+  let on_new = code(names, nonce, new_nonce) in
+  insert shown_on_new(p, member_id(me), on_new);
+  out(net, on_new);
+  in(net, third_note: bitstring);
+  if open_note(me, linker, third_note) = typed then
+  event AgreedToAnyCode(p, member_id(me), linker, first);
+  ((get qr_of_existing(=p, =linker, =seen) in
+    event Agreed(p, member_id(me), linker, first)) |
+   out(net, note(me, linker, consent(first, linker)))).
+
+let NewScans(p: person, me: identity) =
+  ! get qr_of_existing(=p, linker, seen) in
+    ScanAsNew(p, me, linker, seen).
+
+(* The person was led to scan a stranger's code with their new device. *)
+let NewDeceived(p: person, me: identity) =
+  ! in(net, (linker: member, seen: bitstring));
+    ScanAsNew(p, me, linker, seen).
+
+(* A device that asks for the code links only a device of its own person, whoever
+   has a photo of its QR code, and that one agreed. *)
+query p: person, old: member, device: member;
+  event(Linked(p, old, device)) ==>
+    event(Owns(p, device)) && event(AgreedToAnyCode(p, device, old, old)).
+
+(* A new device that scans one of its own person's agrees to be that person's. *)
+query p: person, device: member, linker: member, first: member;
+  event(Agreed(p, device, linker, first)) ==> event(Owns(p, first)).
+
+(* The gap: a new device that scans a stranger's code joins the stranger. *)
+query p: person, device: member, linker: member, first: member;
+  event(AgreedToAnyCode(p, device, linker, first)) ==> event(Owns(p, linker)).
+
+(* Sanity: an honest run completes. ProVerif reports these false. *)
+query p: person, device: member, linker: member, first: member;
+  event(Agreed(p, device, linker, first)).
+query p: person, old: member, device: member;
+  event(Linked(p, old, device)).
+
+process
+  ! new p: person;
+    new phone: identity;
+    new tablet: identity;
+    event Owns(p, member_id(phone));
+    event Owns(p, member_id(tablet));
+    out(net, (member_id(phone), member_id(tablet)));
+    (ExistingShows(p, phone) | NewScans(p, tablet) | NewDeceived(p, tablet))

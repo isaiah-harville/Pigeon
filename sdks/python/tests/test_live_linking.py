@@ -26,7 +26,7 @@ def link_prompt(client: MessagingClient) -> str | None:
     if link is None:
         return None
     if isinstance(link.step, LinkStep.SHOW_CODE):
-        return f"Type {link.step.code} on the new device"
+        return f"Type {link.step.code} on your other device"
     if isinstance(link.step, LinkStep.ENTER_CODE):
         return "Type the code that your other device shows"
     if isinstance(link.step, LinkStep.CONFIRM):
@@ -78,6 +78,13 @@ def got(store: MemoryStore, text: str) -> bool:
     return store.contains(lambda body: isinstance(body, EventBody.MESSAGE) and body.text == text)
 
 
+def refuses_the_other_kind_of_code(old: MessagingClient, new: MessagingClient) -> None:
+    with pytest.raises(MessagingError.Refused):
+        old.scan_link_as_new(new.offer_link().text)
+    with pytest.raises(MessagingError.Refused):
+        new.scan_link(old.offer_link_as_existing().text)
+
+
 async def link(old: MessagingClient, new: MessagingClient) -> None:
     old.scan_link(new.offer_link().text)
 
@@ -90,7 +97,7 @@ async def link(old: MessagingClient, new: MessagingClient) -> None:
     shown = old.pending_link()
     assert shown is not None
     assert isinstance(shown.step, LinkStep.SHOW_CODE)
-    assert link_prompt(old) == f"Type {shown.step.code} on the new device"
+    assert link_prompt(old) == f"Type {shown.step.code} on your other device"
     with pytest.raises(MessagingError.Refused):
         new.enter_link_code("1111 1111 1111")
     new.enter_link_code(shown.step.code)
@@ -115,6 +122,7 @@ async def scenario(home: Path, relay: str, relay_ca: str) -> None:
         ada.send_text(bob, "one device")
         await wait_until("the first message", lambda: got(phone_events, "one device"))
 
+        refuses_the_other_kind_of_code(phone, tablet)
         await link(phone, tablet)
         assert [device.name for device in phone.linked_devices()] == ["Bob", "Bob's tablet"]
         await wait_until("both devices", lambda: len(ada.contacts()) == 2, LINKING_SECONDS)

@@ -28,7 +28,7 @@ of those steps:
 - A backup of message history that a recovery key opens (`recovery_backup.pv`).
 - Devices of one person that vouch for each other, with no directory
   (`linked_devices.pv`), and the code that a person types to link one
-  (`device_linking.pv`).
+  (`device_linking.pv`), also when the new device scans (`device_linking_other_way.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -1264,7 +1264,7 @@ typed code as soon as a screen shows it.
 
 Code: `crates/pigeon-client/src/client/device_code.rs` (`commitment`, `code`) and
 `crates/pigeon-client/src/client/linking/` (`offer.rs`; `mod.rs` `offer_link`, `scan_link`,
-`enter_link_code`, `confirm_link`; `handshake.rs` `hear_link_hello`, `hear_link_challenge`,
+`confirm_link`; `codes.rs` `enter_link_code`; `handshake.rs` `hear_link_hello`, `hear_link_challenge`,
 `hear_link_reveal`, `hear_link_consent`).
 
 #### Findings
@@ -1279,6 +1279,35 @@ Code: `crates/pigeon-client/src/client/device_code.rs` (`commitment`, `code`) an
 The model takes from MLS that a chat is secret and authentic. It does not cover the time
 limit, the limit of three wrong codes, a blind guess, cancelling, or restarts. The Rust
 tests in `crates/pigeon-client/src/client/tests/linking.rs` cover all but the guess.
+
+### Linking when the new device scans (`device_linking_other_way.pv`)
+
+A device that cannot scan shows the QR code. The new device scans it and shows the typed
+code, the person types that on the device they have, and the new device then agrees
+([design](../docs/design/linked-devices.md#when-the-device-the-user-has-cannot-scan)). The
+attacker is the same.
+
+| Name | What it says | If it fails |
+| --- | --- | --- |
+| `person-links-only-their-own-device-that-scanned` | A device that shows a QR code and asks for the typed code links only a device of the same person, which agreed. | Someone with a photo of the screen joins and reads new messages. |
+| `new-device-that-scans-its-own-person-agrees-to-that-id` | A new device that scans one of its own person's agrees to that person's id. | A device in the middle swaps the person. |
+| `new-device-joins-no-stranger-whatever-it-scans` (known gap) | Expected to fail. A new device joins only its own person, whatever it scans. | See the finding below. |
+
+Code: `crates/pigeon-client/src/client/device_code.rs` (`commitment`, `code`) and
+`crates/pigeon-client/src/client/linking/` (`offer.rs`; `other_way.rs`
+`offer_link_as_existing`, `scan_link_as_new`, `hear_link_request`, `say_link_hello`;
+`codes.rs` `enter_link_code`; `mod.rs` `confirm_link`; `handshake.rs` `hear_link_hello`,
+`hear_link_challenge`, `hear_link_reveal`, `hear_code_typed`, `hear_link_consent`).
+
+#### Finding
+
+**A new device that scans a stranger's QR code joins the stranger.** Nothing is typed on a
+new device that scanned, and the stranger's device says whether the code was typed. So
+`scan_link_as_new` refuses a device that has contacts, groups, or blocked people, and a host
+offers it only where a new device is set up.
+
+A device takes part in one link at a time, in one direction. The two models do not cover
+runs that mix the directions.
 
 ## Each property can fail
 
@@ -1410,6 +1439,8 @@ nothing, so CI runs these on every change too.
 | `link-nonce-not-committed-to` | `hear_link_reveal` stops checking the commitment | both properties of a new device that agrees |
 | `link-code-names-no-device` | the commitment and the code leave out the devices and the person | both properties of a new device that agrees |
 | `link-without-an-answer` | `confirm_link` works before the new device agreed | linking only a device that agreed |
+| `link-other-way-without-the-typed-code` | `enter_link_code` stops comparing the code on the device that the person has | linking only a device of the person |
+| `link-other-way-nonce-not-committed-to` | `hear_link_reveal` stops checking the commitment on a new device that scanned | linking only a device of the person |
 | `links-of-a-removed-device-stand` | `stands` ignores the kept list | removed device links nobody |
 | `link-undoes-a-removal` | `current` counts a removed device that has a link | removed device never comes back, removed device is not believed |
 | `removed-device-still-speaks` | `takes_word_of` accepts a removed device | removed device is not believed |

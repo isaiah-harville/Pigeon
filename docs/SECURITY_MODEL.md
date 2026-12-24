@@ -230,7 +230,8 @@ encryption. Relays learn routing metadata but never plaintext.
     group can't be taken out of it.
   - A contact learns how many devices the person has, with their names and relays, and which
     were removed.
-  - `formal/linked_devices.pv` models the statements, and `formal/device_linking.pv` the code.
+  - `formal/linked_devices.pv` models the statements, and `formal/device_linking.pv` and
+    `formal/device_linking_other_way.pv` the code.
 - The core derives a 60-digit safety number from the two member ids. Each
   side's 30 digits come from its member id, iterated 5,200 times through
   SHA-512 under `pigeon.safety-number.v2`. The halves are ordered by member id,

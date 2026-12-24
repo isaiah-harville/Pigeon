@@ -54,15 +54,33 @@ fn link(old: &mut Peer, new: &mut Peer) {
     new.kick();
     old.client().scan_link(&offer.text).expect("scan");
     old.kick();
-    run_until("code", &mut [old, new], |peers| {
+    type_code(old, new);
+    confirm(old, new);
+}
+
+/// As when the device the user has has no camera.
+fn link_by_scanning_the_old_one(old: &mut Peer, new: &mut Peer) {
+    let offer = old.client().offer_link_as_existing().expect("offer");
+    old.kick();
+    new.client().scan_link_as_new(&offer.text).expect("scan");
+    new.kick();
+    type_code(new, old);
+    confirm(old, new);
+}
+
+fn type_code(scanner: &mut Peer, scanned: &mut Peer) {
+    run_until("code", &mut [scanner, scanned], |peers| {
         matches!(step(peers[0]), Some(LinkStep::ShowCode(_)))
             && step(peers[1]) == Some(LinkStep::EnterCode)
     });
-    let Some(LinkStep::ShowCode(code)) = step(old) else {
+    let Some(LinkStep::ShowCode(code)) = step(scanner) else {
         panic!("the code went away");
     };
-    new.client().enter_link_code(&code).expect("the code");
-    new.kick();
+    scanned.client().enter_link_code(&code).expect("the code");
+    scanned.kick();
+}
+
+fn confirm(old: &mut Peer, new: &mut Peer) {
     run_until("prompt", &mut [old, new], |peers| {
         step(peers[0]) == Some(LinkStep::Confirm)
     });
@@ -210,7 +228,7 @@ fn a_contact_on_a_released_client_goes_on_chatting() {
 
     let mut tablet = reading(&world, "Alice's tablet");
     tablet.go_online();
-    link(&mut phone, &mut tablet);
+    link_by_scanning_the_old_one(&mut phone, &mut tablet);
     phone.send("Carol", "still here");
     carol.expect("still here");
     tablet.send("Carol", "a request");

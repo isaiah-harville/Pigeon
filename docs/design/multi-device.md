@@ -806,7 +806,7 @@ what such a contact sends until the user adds them.
 | --- | --- |
 | `device_list.pv` (D2 and D3, done) | A client accepts only a list the directory signed, never an older one, and only the directory's list after a key is dropped. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. Only an older device rejects another. A copy comes from a device the user added. A documented gap: a dishonest directory adds a device. |
 | `device_approval.pv` (D9, done) | A person who compares the codes approves only a device they hold. Old messages go only to the member id on the approved prompt, and nobody else learns them. The directory controls the list and the network. A documented gap: false history to the new device. |
-| `linked_devices.pv`, `device_linking.pv` (D11, done) | See [Link devices without a directory](linked-devices.md#formal-models). |
+| `linked_devices.pv`, `device_linking.pv`, `device_linking_other_way.pv` (D11, done) | See [Link devices without a directory](linked-devices.md#formal-models). |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
 | `message_changes.pv` (D3 and D7, done) | An edit or delete needs a device of the same person, in 1:1 chats and in groups |
@@ -858,4 +858,4 @@ repository.
 | D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. Done. | D3, D7 |
 | D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. Done. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup`. Done. | D4 |
-| D11 | `feat(sdk): link devices without a directory`. `linked_devices.pv`, `device_linking.pv`. Done. | D8, D9 |
+| D11 | `feat(sdk): link devices without a directory`. `linked_devices.pv`, `device_linking.pv`, `device_linking_other_way.pv`. Done. | D8, D9 |

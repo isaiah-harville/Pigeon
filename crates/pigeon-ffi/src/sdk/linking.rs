@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Several devices for one user in an app that has no accounts. The new device
-//! shows a QR code, one that the user already has scans it, and the two agree
-//! with a code that the user types.
+//! Several devices for one user in an app that has no accounts. One device shows
+//! a QR code, the other scans it, and the two agree with a code that the user
+//! types.
 
 use pigeon_client::client;
 use pigeon_core::MemberId;
 
 use super::{MessagingClient, MessagingError};
 
-/// What a new device shows as a QR code.
+/// What a device shows as a QR code.
 #[derive(uniffi::Record, Clone, PartialEq, Eq)]
 pub struct LinkOffer {
-    /// Whoever sees it can try to link this device, so show it on the screen
+    /// Whoever sees it can try to link with this device, so show it on the screen
     /// only, and never log, copy, or send it.
     pub text: String,
     pub expires_at_ms: i64,
@@ -37,10 +37,11 @@ pub struct PendingLink {
 pub enum LinkStep {
     /// The other device has not answered yet.
     Connecting,
-    /// On the device the user had: show this code, and ask them to type it on
-    /// the new one.
+    /// On the device that scanned: show this code, and ask the user to type it
+    /// on the other one.
     ShowCode { code: String },
-    /// On the new device: ask for the code, for `enter_link_code`.
+    /// On the device that showed the QR code: ask for the code, for
+    /// `enter_link_code`.
     EnterCode,
     /// On the device the user had: ask whether to link the other one, for
     /// `confirm_link`.
@@ -110,6 +111,33 @@ impl MessagingClient {
         self.change(|client| client.scan_link(&scanned))
     }
 
+    /// Starts linking a new device to this one, which the user already has, when
+    /// this one cannot scan. Show the text as a QR code, for
+    /// `scan_link_as_new` on the new device. It works once, for five minutes,
+    /// and calling this again replaces it. Nothing is linked before
+    /// `confirm_link`.
+    pub fn offer_link_as_existing(&self) -> Result<LinkOffer, MessagingError> {
+        self.change(|client| {
+            let offer = client.offer_link_as_existing()?;
+            Ok(LinkOffer {
+                text: offer.text,
+                expires_at_ms: offer.expires_at_ms,
+            })
+        })
+    }
+
+    /// Links this new device to the one whose QR code says `scanned`. The user
+    /// types the code that this device shows on that one, and this one then joins
+    /// that person and never another. Nothing is asked here, so call it only
+    /// where the user sets up a new device. It ends a link that was under way.
+    ///
+    /// Refused for a device that has contacts, groups, or blocked people, has an account, is
+    /// linked already, or was removed. A device in use links with `scan_link` or
+    /// `offer_link`.
+    pub fn scan_link_as_new(&self, scanned: String) -> Result<(), MessagingError> {
+        self.change(|client| client.scan_link_as_new(&scanned))
+    }
+
     /// Where linking stands, or absent when no device is being linked here. Ask
     /// again each time you have read the events. Once it is absent,
     /// `linked_devices` says whether the link worked.
@@ -117,17 +145,17 @@ impl MessagingClient {
         self.change(|client| Ok(client.pending_link()?.map(Into::into)))
     }
 
-    /// Takes the code that the other device shows, on the new one. After three
-    /// wrong ones the link is over. With the right one this device agrees to be
-    /// one of that person's, and never joins another person after that.
+    /// Takes the code that the other device shows, on the one whose QR code was
+    /// scanned. After three wrong ones the link is over. With the right one a
+    /// new device agrees to be one of that person's, and never joins another
+    /// person after that.
     pub fn enter_link_code(&self, code: String) -> Result<(), MessagingError> {
         self.change(|client| client.enter_link_code(&code))
     }
 
     /// The user confirmed that `device`, which `pending_link` named, is theirs.
     /// It becomes one of their devices, and every contact is told. Ask for the
-    /// passcode or biometrics first. Refused before the code was typed on the
-    /// new device.
+    /// passcode or biometrics first. Refused before the code was typed.
     pub fn confirm_link(&self, device: String) -> Result<(), MessagingError> {
         let device = member(&device)?;
         self.change(|client| client.confirm_link(&device))

@@ -17,7 +17,7 @@
    - crates/pigeon-client/src/client/device_code.rs `commitment`, `code`.
    - crates/pigeon-client/src/client/linking/offer.rs `encode`, `decode`.
    - crates/pigeon-client/src/client/linking/mod.rs `offer_link`, `scan_link`,
-     `enter_link_code`, `confirm_link`.
+     `confirm_link`, and codes.rs `enter_link_code`.
    - crates/pigeon-client/src/client/linking/handshake.rs `hear_link_hello`,
      `hear_link_challenge`, `hear_link_reveal`, `hear_link_consent`.
 

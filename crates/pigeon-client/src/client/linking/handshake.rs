@@ -7,7 +7,7 @@
 use pigeon_core::{MemberId, wire_proto as proto};
 use proto::link_note::Body as Note;
 
-use super::state::{Attempt, Linker, Offer, Side};
+use super::state::{Attempt, Linker, Offer, Scanned, Side};
 use super::{LIFETIME_MS, key, member};
 use crate::client::contact_steps::stopped_here;
 use crate::client::device_code::{Nonce, commitment, nonce};
@@ -23,9 +23,11 @@ impl Client {
         self.drop_expired_link()?;
         let note = received.note.as_ref().and_then(|note| note.body.as_ref());
         let heard = match note {
+            Some(Note::Request(request)) => self.hear_link_request(&from, request),
             Some(Note::Hello(hello)) => self.hear_link_hello(&from, hello),
             Some(Note::Challenge(challenge)) => self.hear_link_challenge(&from, challenge),
             Some(Note::Reveal(nonce)) => self.hear_link_reveal(&from, nonce),
+            Some(Note::Typed(_)) => self.hear_code_typed(&from),
             Some(Note::Consent(signature)) => self.hear_link_consent(&from, signature),
             Some(Note::Cancelled(_)) => self.hear_link_cancelled(&from),
             None => Ok(()),
@@ -45,7 +47,8 @@ impl Client {
         let Some(offer) = self.offer() else {
             return Ok(());
         };
-        if hello.secret != offer.secret {
+        let is_scanned = |scanned: &Scanned| scanned.device == key(from);
+        if hello.secret != offer.secret || !offer.scanned.as_ref().is_none_or(is_scanned) {
             return Ok(());
         }
         let challenge = match &offer.linker {
@@ -119,7 +122,11 @@ impl Client {
     /// at another code, so the link is over.
     fn hear_link_reveal(&mut self, from: &MemberId, nonce: &[u8]) -> Result<(), ClientError> {
         let me = self.member_id();
-        let Some(linker) = self.linker().filter(|linker| linker.device == key(from)) else {
+        let Some(linker) = self
+            .linker()
+            .filter(|linker| linker.device == key(from))
+            .cloned()
+        else {
             return Ok(());
         };
         let Ok(nonce) = Nonce::try_from(nonce) else {
@@ -133,17 +140,27 @@ impl Client {
             return self.cancel_link();
         }
         self.step_attempt(|side| {
-            if let Side::New(Offer {
-                linker: Some(linker),
-                ..
-            }) = side
-            {
-                linker.revealed = Some(nonce);
+            if let Side::New(offer) = side {
+                offer.linker.iter_mut().for_each(|linker| {
+                    linker.revealed = Some(nonce);
+                });
             }
         })
     }
 
-    /// The code was typed on the new device. The core checks the signature
+    /// The user typed the code that this new device shows on the one it scanned.
+    fn hear_code_typed(&mut self, from: &MemberId) -> Result<(), ClientError> {
+        let is_scanned = self.offer().is_some_and(|offer| offer.scanned.is_some());
+        let linker = self.linker().filter(|linker| {
+            is_scanned && linker.device == key(from) && linker.revealed.is_some() && !linker.agreed
+        });
+        match linker.cloned() {
+            Some(linker) => self.agree_to_link(&linker),
+            None => Ok(()),
+        }
+    }
+
+    /// The code was typed, and the new device agreed. The core checks the signature
     /// when the user confirms.
     fn hear_link_consent(&mut self, from: &MemberId, signature: &[u8]) -> Result<(), ClientError> {
         let Some(Attempt {
@@ -193,7 +210,7 @@ impl Client {
     pub(super) fn offer(&self) -> Option<&Offer> {
         match &self.directory.linking.attempt.as_ref()?.side {
             Side::New(offer) => Some(offer),
-            Side::Existing(_) => None,
+            Side::Waiting(_) | Side::Existing(_) => None,
         }
     }
 }

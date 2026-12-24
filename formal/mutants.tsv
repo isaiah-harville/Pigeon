@@ -149,3 +149,5 @@ link-without-the-typed-code	device_linking	new-device-agrees-only-to-its-own-per
 link-nonce-not-committed-to	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	if commitment(names, nonce) = committed then	if true then
 link-code-names-no-device	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	(linker, new_device, person_id).	(true, true, true).
 link-without-an-answer	device_linking	person-links-only-a-device-they-hold-and-that-agreed	  let consent(=member_id(me), =member_id(me)) = open_note(me, device, second_answer) in	
+link-other-way-without-the-typed-code	device_linking_other_way	person-links-only-their-own-device-that-scanned	    get shown_on_new(=p, typed_from, =wanted) in	
+link-other-way-nonce-not-committed-to	device_linking_other_way	person-links-only-their-own-device-that-scanned	  if opened_later = commitment(names, nonce) then	

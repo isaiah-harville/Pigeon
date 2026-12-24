@@ -21,7 +21,7 @@ for arg in "$@"; do
   esac
 done
 if [[ ${#models[@]} -eq 0 ]]; then
-  models=(first_contact mailbox_ownership welcome_drop group_capability invite_link identity_move attachments message_changes group_coordination sealed_sender sealed_sender_unlinkable device_list group_devices lost_admins sealed_history sealed_history_names device_approval recovery_backup linked_devices device_linking)
+  models=(first_contact mailbox_ownership welcome_drop group_capability invite_link identity_move attachments message_changes group_coordination sealed_sender sealed_sender_unlinkable device_list group_devices lost_admins sealed_history sealed_history_names device_approval recovery_backup linked_devices device_linking device_linking_other_way)
 fi
 for model in "${models[@]}"; do
   if [[ ! -f "formal/$model.pv" ]]; then

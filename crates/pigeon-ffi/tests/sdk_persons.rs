@@ -356,6 +356,9 @@ fn a_new_device_offers_a_link_until_it_is_cancelled_or_has_an_account() {
 
     let phone = create(&home, "Phone");
     phone.read_linked_devices().unwrap();
+    assert!(phone.scan_link_as_new(offer.text.clone()).is_err());
+    let shown = phone.offer_link_as_existing().unwrap();
+    assert!(tablet.scan_link(shown.text).is_err());
     phone.scan_link(offer.text).unwrap();
     let scanned = phone.pending_link().unwrap().unwrap();
     assert_eq!(scanned.device, Some(tablet.member_id()));

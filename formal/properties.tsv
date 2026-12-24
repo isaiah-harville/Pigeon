@@ -184,3 +184,8 @@ device_linking	person-links-only-a-device-they-hold-and-that-agreed	property	eve
 device_linking	person-links-no-stranger-whatever-they-scan	gap	event(LinkedAnyCode(
 device_linking	sanity-new-device-agrees	sanity	not event(Agreed(
 device_linking	sanity-person-links	sanity	not event(Linked(
+device_linking_other_way	person-links-only-their-own-device-that-scanned	property	event(Linked(
+device_linking_other_way	new-device-that-scans-its-own-person-agrees-to-that-id	property	event(Agreed(
+device_linking_other_way	new-device-joins-no-stranger-whatever-it-scans	gap	event(AgreedToAnyCode(
+device_linking_other_way	sanity-new-device-agrees	sanity	not event(Agreed(
+device_linking_other_way	sanity-person-links	sanity	not event(Linked(

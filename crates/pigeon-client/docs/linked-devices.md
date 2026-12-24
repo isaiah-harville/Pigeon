@@ -20,7 +20,8 @@ part, and there is no main device.
   the user's other devices. Ask for the passcode or biometrics before `confirmLink` and
   `unlinkDevice`. Your app must do this. The client cannot.
 - **A user can be talked into linking a stranger's device.** They would scan a code that
-  the stranger sent, and confirm. Say in the prompt that the device will read new messages.
+  the stranger sent, and confirm. A new device needs no confirmation: if it scans a stranger's
+  code with `scanLinkAsNew`, it joins the stranger. Say in the prompt that the device will read new messages.
 - A relay or a contact cannot add a device, and cannot remove one.
 - A removed device can never come back with the same identity.
 
@@ -73,6 +74,32 @@ Then, on the device the user has:
 --8<-- "sdks/python/tests/test_live_linking.py:confirm"
 ```
 
+### If the device the user has cannot scan
+
+A computer may have no camera. Then it shows the QR code, and the new device scans it.
+
+| Step | New device | Device the user has |
+| --- | --- | --- |
+| 1 | | Call `offerLinkAsExisting`, and show `text` as a QR code |
+| 2 | Scan it, and call `scanLinkAsNew` | |
+| 3 | Show the code | Ask for the code |
+| 4 | | Call `enterLinkCode`, ask the user, then call `confirmLink` |
+
+`pendingLink` and the prompts are the same. The code is always typed on the device that showed
+the QR code.
+
+- **Offer `scanLinkAsNew` only where the user sets up a new device.** Nothing is asked on it,
+  and someone could show the user a code of their own. It fails on a device that was
+  used already: one with contacts, groups, or blocked people. That one links with `scanLink`
+  or `offerLink` instead.
+- **Offer linking before the user adds contacts on a new device.** A device in use and one that
+  is linked already cannot be put together from the first one's side. If the linked one has no
+  camera, erase the new device's identity there, or use another of the user's devices that
+  can scan.
+- `scanLink` refuses this code, and `scanLinkAsNew` refuses the other one.
+- If neither device has a camera, link both to a phone. Do not offer to paste the text: a
+  stranger could send one.
+
 ### What the screens must do
 
 - **Show the QR code only on the screen.** Do not log it, copy it, or send it. It works once,
@@ -91,10 +118,10 @@ Then, on the device the user has:
 
 - **The name is what the other device claims.** Do not present it as checked.
 - Call `cancelLink` when the user leaves the screen before the code was typed. After that,
-  call it on the new device only if the user says so. A restart ends a link too, unless the
+  call it on the new device, where the step is `Finishing`, only if the user says so. A restart ends a link too, unless the
   new device has agreed already.
 
-- If the user cancels on the new device after typing the code, it is not linked, whatever
+- If the user cancels on the new device after the code was typed, it is not linked, whatever
   the other device does. If the other one had confirmed by then, it still lists the new
   device. Remove it there. To link it after all, it then needs a new identity.
 
@@ -120,6 +147,22 @@ their other devices as well.
 
 The name on a device's card is what contacts see for it. `setName` changes it for one
 device. Up to 8 devices can be linked.
+
+## People who already use your app
+
+Any client can link its first device. The user keeps their identity, chats, contacts,
+and groups, and nothing is converted. If your app holds the identity keys
+([`HostKeyedVault`](https://github.com/isaiah-harville/Pigeon/blob/main/sdks/swift/Sources/PigeonClientSDK/HostKeyedVault.swift)), it needs no new key: links are signed with the root key.
+
+**Moving to a new phone is something else.** `exportState` and `importState` give the
+same identity to a phone that replaces the old one, which then stops. Linking adds a device
+with an identity of its own. Offer both, and ask: "Will you keep using your old phone?"
+
+- A linked phone that moves stays the same one of the user's devices, and nobody gets a
+  notice.
+- A phone that is linked already cannot take a move. Remove it on another device and reset it
+  first.
+- To use the old phone again beside the new one, reset it and link it.
 
 ## Remove a device
 

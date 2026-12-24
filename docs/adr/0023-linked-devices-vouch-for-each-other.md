@@ -28,8 +28,9 @@ them. Nothing signs the whole, and there is no version. A removal is permanent f
 key and says which of the removed device's links still stand, so a link that a stolen
 phone signs later counts for nothing. Of two such lists, only what both keep counts.
 
-**The device the user already has decides.** The new device shows a QR code. The user types
-a code from the device they have on the new one, then confirms on the device they have.
+**The device the user already has decides.** One of the two shows a QR code and the
+other scans it. The user types a code from the one that scanned on the other, then confirms
+on the device they have.
 
 **A new device is unverified.** The person then stops being verified in person until each
 device is.

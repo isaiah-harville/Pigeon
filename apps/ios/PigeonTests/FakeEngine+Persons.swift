@@ -27,8 +27,10 @@ nonisolated extension FakeEngine {
   func enterLinkCode(code _: String) throws { throw noLinking }
   func linkedDevices() throws -> [LinkedDevice] { throw noLinking }
   func offerLink() throws -> LinkOffer { throw noLinking }
+  func offerLinkAsExisting() throws -> LinkOffer { throw noLinking }
   func pendingLink() throws -> PendingLink? { throw noLinking }
   func readLinkedDevices() throws { throw noLinking }
   func scanLink(scanned _: String) throws { throw noLinking }
+  func scanLinkAsNew(scanned _: String) throws { throw noLinking }
   func unlinkDevice(device _: String, keep _: [String]) throws -> Unlinked { throw noLinking }
 }
