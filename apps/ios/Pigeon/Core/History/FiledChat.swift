@@ -103,6 +103,10 @@ nonisolated extension Date {
   var next: Date {
     Date(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate.nextUp)
   }
+
+  var previous: Date {
+    Date(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate.nextDown)
+  }
 }
 
 nonisolated extension Dictionary where Key == Data {

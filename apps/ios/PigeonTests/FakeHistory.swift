@@ -9,6 +9,10 @@ nonisolated struct FakeHistory {
   private(set) var messages: [HistoryMessage] = []
   var notes: [HistoryNote] = []
   var ephemeral: Set<HistoryConversation> = []
+  private var persons: [String: String] = [:]
+  var people: [HistoryContact] = []
+  /// Up to when the user read each person's chats, on any device.
+  var readUpTo: [HistoryConversation: Int64] = [:]
   private(set) var removed: Set<HistoryMessageRef> = []
   /// What this client sent to groups and no relay has returned yet.
   private var unechoed: [EventBody] = []
@@ -40,14 +44,50 @@ nonisolated struct FakeHistory {
     }
   }
 
+  /// Files what `device` wrote and was sent under `person`. Notes stay.
+  mutating func link(_ device: String, to person: String) {
+    persons[device] = person
+    for index in messages.indices
+    where messages[index].conversation == .direct(person: .device(memberId: device)) {
+      messages[index].conversation = .direct(person: .account(accountId: person))
+    }
+  }
+
+  /// A chat under every name it had.
+  func name(of conversation: HistoryConversation) -> HistoryConversation {
+    guard case .direct(.device(let device)) = conversation, let person = persons[device] else {
+      return conversation
+    }
+    return .direct(person: .account(accountId: person))
+  }
+
+  private func chat(with recipient: String) -> HistoryConversation {
+    persons.values.contains(recipient)
+      ? .direct(person: .account(accountId: recipient))
+      : name(of: .direct(person: .device(memberId: recipient)))
+  }
+
+  /// Files a message that another of the user's devices synced.
+  mutating func sync(_ text: String, from sender: String, in chat: HistoryConversation, me: String)
+  {
+    let now = Int64(Date().timeIntervalSince1970 * 1_000)
+    messages.append(HistoryMessage(
+      message: HistoryMessageRef(groupId: nil, sender: sender, messageId: UUID().uuidString),
+      conversation: name(of: chat), mine: sender == me, recordedAtMs: now, sentAtMs: now,
+      body: .text(
+        text: text, earlier: [], reply: nil, linkPreview: nil, previewImage: nil, attachments: []),
+      reactions: [], origin: .store, position: Data()))
+  }
+
   mutating func delete(_ message: HistoryMessageRef) {
     messages.removeAll { $0.message == message }
     removed.insert(message)
   }
 
   mutating func clear(_ conversation: HistoryConversation) {
-    for message in messages where message.conversation == conversation { delete(message.message) }
-    notes.removeAll { $0.conversation == conversation }
+    let chat = name(of: conversation)
+    for message in messages where message.conversation == chat { delete(message.message) }
+    notes = notes.filter { name(of: $0.conversation) != chat }
   }
 
   func message(_ message: HistoryMessageRef) -> HistoryMessage? {
@@ -67,7 +107,7 @@ nonisolated struct FakeHistory {
     func direct(_ from: ContactRef, _ id: String) -> (HistoryMessageRef, HistoryConversation) {
       (
         HistoryMessageRef(groupId: nil, sender: from.memberId, messageId: id),
-        .direct(person: .device(memberId: chat ?? from.memberId))
+        self.chat(with: chat ?? from.memberId)
       )
     }
     func text(

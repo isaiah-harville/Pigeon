@@ -51,7 +51,9 @@ extension SessionManager {
     let list: [MessageAttachment]
     switch location {
     case .direct(let contactID, let messageID):
-      list = conversationStore.message(id: messageID, for: contactID)?.attachments ?? []
+      list =
+        conversationStore.message(id: messageID, for: currentChatID(contactID))?
+        .attachments ?? []
     case .group(let groupID, let entryID):
       list =
         groupConversations[groupID]?.messages.first { $0.id == entryID }?.attachments ?? []

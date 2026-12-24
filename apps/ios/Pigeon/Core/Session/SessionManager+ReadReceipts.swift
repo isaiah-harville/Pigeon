@@ -36,8 +36,15 @@ extension SessionManager {
     scheduleReadReceiptFlush(conversation)
   }
 
+  func moveReadReceipts(from old: Data, to new: Data) {
+    readReceiptFlushes.removeValue(forKey: .direct(old))?.cancel()
+    guard let waiting = directReadReceipts.removeValue(forKey: old) else { return }
+    directReadReceipts[new, default: ReadReceiptBatch()].add(waiting.pending)
+    scheduleReadReceiptFlush(.direct(new))
+  }
+
   private func queueDirectReadReceipts(contactID: Data, after readThrough: Date?) {
-    guard let contact = contacts.first(where: { $0.id == contactID }),
+    guard let contact = knownContact(contactID),
       contact.requestState == .none
     else { return }
     let ids = conversationStore.messages(for: contactID)
@@ -90,7 +97,7 @@ extension SessionManager {
     switch conversation {
     case .direct(let id):
       guard let messageIDs = directReadReceipts[id]?.take(at: now, limit: limit),
-        !messageIDs.isEmpty, let contact = contacts.first(where: { $0.id == id }),
+        !messageIDs.isEmpty, let contact = knownContact(id),
         contact.requestState == .none
       else { break }
       command { try $0.markRead(memberId: contact.id.hexEncoded, messageIds: messageIDs) }

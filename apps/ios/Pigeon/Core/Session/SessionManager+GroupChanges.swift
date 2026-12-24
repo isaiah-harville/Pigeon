@@ -20,12 +20,14 @@ extension SessionManager {
     guard RelayURL.isGroupRelay(relayURL)
     else { throw GroupCreationError.invalidRelay }
     let reachable = memberIDs.filter { memberID in
-      contacts.contains { $0.id == memberID && $0.requestState == .none && $0.hasOpenChat }
+      knownContact(memberID).map { $0.requestState == .none && $0.hasOpenChat } ?? false
     }
     guard reachable.count == memberIDs.count else { throw GroupCreationError.unreachableMember }
+    let devices = memberIDs.compactMap { device(of: $0, toJoin: []) }
+    guard devices.count == memberIDs.count else { throw GroupCreationError.unreachableMember }
     do {
       try await requireEngine().createGroup(
-        name: name, memberIds: memberIDs.map(\.hexEncoded).sorted(),
+        name: name, memberIds: devices.map(\.hexEncoded).sorted(),
         relayUrl: relayURL.absoluteString)
     } catch MessagingError.Relay {
       throw GroupCreationError.relayUnreachable
@@ -38,7 +40,11 @@ extension SessionManager {
     let engine = try requireEngine()
     let groupID = group.groupID.hexEncoded
     switch action {
-    case .add(let member): try engine.addGroupMember(groupId: groupID, memberId: member.hexEncoded)
+    case .add(let contact):
+      guard let device = device(of: contact, toJoin: group.members) else {
+        throw GroupCreationError.unreachableMember
+      }
+      try engine.addGroupMember(groupId: groupID, memberId: device.hexEncoded)
     case .remove(let member):
       try engine.removeGroupMember(groupId: groupID, memberId: member.hexEncoded)
     case .promote(let member):

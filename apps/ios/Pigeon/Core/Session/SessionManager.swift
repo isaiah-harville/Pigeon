@@ -128,7 +128,7 @@ final class SessionManager {
   ) {
     guard canSendMessage(to: contact), !MessageText.isTooLong(text) else { return }
     stopTyping(in: .direct(contact.id))
-    guard let contactIndex = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+    guard let contactIndex = contactIndex(contact.id) else { return }
     if contacts[contactIndex].requestState == .outgoing {
       contacts[contactIndex].introductionSent = true
     }
@@ -147,11 +147,11 @@ extension SessionManager {
   func isEphemeral(_ contact: Contact) -> Bool { ephemeralContactIDs.contains(contact.id) }
 
   func setEphemeral(_ on: Bool, for contact: Contact) {
-    guard let current = contacts.first(where: { $0.id == contact.id }),
+    guard let current = knownContact(contact.id),
       current.requestState == .none
     else { return }
-    applyEphemeral(on, for: contact.id, announce: true)
-    sendEphemeralState(to: contact)
+    applyEphemeral(on, for: current.id, announce: true)
+    sendEphemeralState(to: current)
   }
 
   func applyEphemeral(_ on: Bool, for contactID: Data, announce: Bool) {

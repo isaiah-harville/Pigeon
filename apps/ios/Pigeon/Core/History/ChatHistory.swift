@@ -10,6 +10,8 @@ final class ChatHistory {
     var groups: [Data: [GroupChatEntry]] = [:]
     var filed = Filed()
     var people: [HistoryContact] = []
+    /// See `PersonChats.persons`.
+    var persons: [Data: Data] = [:]
     var groupNames: [Data: String] = [:]
   }
 
@@ -80,9 +82,27 @@ final class ChatHistory {
     try engine.deleteHistoryMessage(message: row.message)
   }
 
-  /// Deletes a chat's messages and notes.
+  /// The chats of the app that history holds as one with another.
+  func sharedChats() throws -> Set<Data> {
+    try PersonChats.shared(among: Set(filed.direct.keys), in: engine)
+  }
+
+  /// Deletes a chat's messages and notes, and none of another chat that history
+  /// holds as one with it.
   func clear(_ conversation: ConversationID) throws {
-    try engine.clearHistory(conversation: conversation.inHistory)
+    if case .direct(let id) = conversation,
+      try PersonChats.shared(among: Set(filed.direct.keys).union([id]), in: engine).contains(id)
+    {
+      let rows = filed.direct[id]?.rows ?? []
+      for row in rows {
+        if let kept = row.kept { try delete(kept, noteID: row.noteID, in: conversation) }
+      }
+      try engine.changeHistoryNotes(
+        put: [],
+        deleted: rows.map { HistoryNoteRef(conversation: conversation.inHistory, id: $0.noteID) })
+    } else {
+      try engine.clearHistory(conversation: conversation.inHistory)
+    }
     switch conversation {
     case .direct(let id): filed.direct[id] = nil
     case .group(let id): filed.groups[id] = nil
@@ -109,30 +129,48 @@ nonisolated extension ChatHistory {
   static func read(from engine: any MessagingClientProtocol, names: [Data: String]) throws
     -> Contents
   {
-    var notes: [HistoryConversation: [HistoryNote]] = [:]
-    for note in try engine.historyNotes() { notes[note.conversation, default: []].append(note) }
-    let conversations = Set(try engine.historyConversations()).union(notes.keys)
-    var contents = Contents()
-    contents.people = try engine.historyContacts()
-    for conversation in conversations {
-      guard let id = ConversationID(conversation) else { continue }
-      let messages = try engine.historyMessages(
-        conversation: conversation, before: nil, limit: .max)
-      let filed = notes[conversation] ?? []
-      switch id {
-      case .direct(let contact):
-        let chat = try FiledChat<ChatMessage>(
-          messages, notes: filed, contactName: names[contact] ?? "", stale: &contents.filed.stale)
-        contents.direct[contact] = chat.rows
-        contents.filed.direct[contact] = chat
-      case .group(let group):
-        let chat = try FiledChat<GroupChatEntry>(
-          messages, notes: filed, contactName: "", stale: &contents.filed.stale)
-        contents.groups[group] = chat.rows
-        contents.filed.groups[group] = chat
-        contents.groupNames[group] = try engine.historyGroupName(groupId: group.hexEncoded)
+    var direct: [Data: [HistoryNote]] = [:]
+    var groups: [Data: [HistoryNote]] = [:]
+    for note in try engine.historyNotes() {
+      switch ConversationID(note.conversation) {
+      case .direct(let id): direct[id, default: []].append(note)
+      case .group(let id): groups[id, default: []].append(note)
+      case nil: continue
       }
     }
+    var contents = Contents()
+    contents.people = try engine.historyContacts()
+    let chats = try PersonChats(
+      of: engine, contacts: Set(names.keys), notes: direct.mapValues { Set($0.map(\.id)) })
+    contents.persons = chats.persons
+    for id in Set(chats.messages.keys).union(direct.keys) {
+      let name = names[id] ?? chats.persons[id].flatMap { names[$0] } ?? ""
+      let chat = try FiledChat<ChatMessage>(
+        chats.messages[id] ?? [], notes: direct[id] ?? [], contactName: name,
+        stale: &contents.filed.stale)
+      contents.direct[id] = chat.rows
+      contents.filed.direct[id] = chat
+    }
+    try readGroups(from: engine, notes: groups, into: &contents)
     return contents
+  }
+
+  private static func readGroups(
+    from engine: any MessagingClientProtocol, notes: [Data: [HistoryNote]],
+    into contents: inout Contents
+  ) throws {
+    let filed = try engine.historyConversations().compactMap { conversation -> Data? in
+      guard case .group(let id) = ConversationID(conversation) else { return nil }
+      return id
+    }
+    for id in Set(filed).union(notes.keys) {
+      let messages = try engine.historyMessages(
+        conversation: ConversationID.group(id).inHistory, before: nil, limit: .max)
+      let chat = try FiledChat<GroupChatEntry>(
+        messages, notes: notes[id] ?? [], contactName: "", stale: &contents.filed.stale)
+      contents.groups[id] = chat.rows
+      contents.filed.groups[id] = chat
+      contents.groupNames[id] = try engine.historyGroupName(groupId: id.hexEncoded)
+    }
   }
 }

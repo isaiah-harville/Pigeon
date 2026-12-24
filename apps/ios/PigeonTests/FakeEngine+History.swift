@@ -38,7 +38,11 @@ nonisolated extension FakeEngine {
   }
   func historyMessages(conversation: HistoryConversation, before _: Data?, limit _: UInt32) throws
     -> [HistoryMessage]
-  { try history { $0.messages.filter { $0.conversation == conversation } } }
+  {
+    try history { history in
+      history.messages.filter { $0.conversation == history.name(of: conversation) }
+    }
+  }
 
   /// Records what the client files before it hands over its next event.
   func recordArrivals() throws {
@@ -67,10 +71,10 @@ nonisolated extension FakeEngine {
   }
   func findHistoryBackup(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func historyCodes() throws -> [HistoryCode] { throw historyIsOff }
-  func historyContacts() throws -> [HistoryContact] { try history { _ in [] } }
+  func historyContacts() throws -> [HistoryContact] { try history { $0.people } }
   func historyGroupName(groupId _: String) throws -> String? { try history { _ in nil } }
-  func historyReadUpToMs(conversation _: HistoryConversation) throws -> Int64? {
-    throw historyIsOff
+  func historyReadUpToMs(conversation: HistoryConversation) throws -> Int64? {
+    try history { $0.readUpTo[$0.name(of: conversation)] }
   }
   func historyTransfers() throws -> [HistoryTransfer] { throw historyIsOff }
   func keepHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path _: String)

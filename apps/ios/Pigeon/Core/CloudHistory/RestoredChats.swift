@@ -19,12 +19,13 @@ struct RestoredNames: Equatable {
   init(_ contents: ChatHistory.Contents) {
     groups = contents.groupNames.mapValues(DisplayName.sanitize)
     for contact in contents.people {
-      guard case .device(let memberID) = contact.person, let id = Data(hexEncoded: memberID) else {
-        continue
-      }
+      guard case .direct(let id) = ConversationID(.direct(person: contact.person)) else { continue }
       people[id] = RestoredPerson(
         name: DisplayName.sanitize(contact.name),
         card: try? ContactCard(bytes: contact.card), isBlocked: contact.blocked)
+    }
+    for (device, person) in contents.persons where people[device] == nil {
+      people[device] = people[person]
     }
   }
 }

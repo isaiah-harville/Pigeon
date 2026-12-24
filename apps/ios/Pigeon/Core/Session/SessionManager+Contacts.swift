@@ -18,15 +18,16 @@ extension SessionManager {
       added = contact
     }
     guard taken, let added else { return false }
-    let contact = merged(added, id: card.memberID, admission: admission)
-    if let index = contacts.firstIndex(where: { $0.id == contact.id }) {
+    let contact = merged(
+      added, id: Data(hexEncoded: added.conversationId) ?? card.memberID, admission: admission)
+    if let index = contactIndex(contact.id) {
       contacts[index] = contact
     } else {
       contacts.append(contact)
     }
     activeConversationIDs.insert(contact.id)
-    blockedContacts.removeAll { $0.id == contact.id }
-    guard persist() else { return false }
+    blockedContacts.removeAll { $0.includes(card.memberID) || $0.id == contact.id }
+    guard (try? takeRestoredChat(for: contact.id)) != nil, persist() else { return false }
     if inPerson, contact.requestState == .incoming { acceptMessageRequest(from: contact) }
     note(.contactAdded)
     return true
@@ -35,9 +36,16 @@ extension SessionManager {
   private func merged(
     _ added: PigeonClientSDK.Contact, id: Data, admission: ContactAdmission
   ) -> Contact {
-    var contact = contacts.first { $0.id == id } ?? Contact(added, id: id)
-    contact.follow(added)
-    contact.verifiedInPerson = contact.verifiedInPerson || admission.verifiedInPerson
+    var contact = knownContact(id) ?? Contact(added, id: id)
+    if contact.id.isPersonID, let engine {
+      let states = try? Self.devices(of: contact.id, in: engine)
+      contact.follow(states ?? [added])
+      let person = try? engine.person(personId: contact.id.hexEncoded)
+      contact.verifiedInPerson = person?.isVerified ?? false
+    } else {
+      contact.follow([added])
+      contact.verifiedInPerson = contact.verifiedInPerson || admission.verifiedInPerson
+    }
     return contact
   }
 }

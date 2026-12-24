@@ -9,7 +9,7 @@ struct ChatContactActions: ViewModifier {
   @Binding var showInfo: Bool
   @Binding var confirmBlock: Bool
 
-  private var isStillContact: Bool { session.contacts.contains { $0.id == contact.id } }
+  private var isStillContact: Bool { session.knownContact(contact.id) != nil }
 
   func body(content: Content) -> some View {
     content

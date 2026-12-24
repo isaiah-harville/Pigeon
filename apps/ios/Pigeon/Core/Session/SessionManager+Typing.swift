@@ -49,7 +49,7 @@ extension SessionManager {
     guard isUnlocked, !isIdentityMoveFrozen else { return false }
     switch conversation {
     case .direct(let id):
-      guard let contact = contacts.first(where: { $0.id == id }) else { return false }
+      guard let contact = knownContact(id) else { return false }
       return contact.requestState == .none && !isBlocked(memberID: id)
     case .group(let id):
       guard let group = groups.first(where: { $0.groupID == id }),
@@ -62,7 +62,7 @@ extension SessionManager {
   private func acceptsTyping(from sender: Data, in conversation: ConversationID) -> Bool {
     switch conversation {
     case .direct(let id):
-      guard sender == id, let contact = contacts.first(where: { $0.id == id }) else { return false }
+      guard sender == id, let contact = knownContact(id) else { return false }
       return contact.requestState == .none && !isBlocked(memberID: id)
     case .group(let id):
       guard sender != myID, groups.contains(where: { $0.groupID == id }) else { return false }

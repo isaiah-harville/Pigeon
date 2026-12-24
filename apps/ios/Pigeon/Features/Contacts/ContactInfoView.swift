@@ -31,10 +31,7 @@ struct ContactInfoView: View {
       }
     }
     .sheet(isPresented: $showSafetyNumber) {
-      SafetyNumberSheet(
-        number: session.safetyNumber(with: contact), name: contact.displayName,
-        isVerified: session.isVerifiedInPerson(contact)
-      ) { session.markVerifiedInPerson(contact) }
+      SafetyNumberSheet(contact: contact)
     }
     .blockConfirmation(
       name: contact.displayName, deletesFrom: session.deletionReach, isPresented: $confirmBlock

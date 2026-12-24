@@ -6,7 +6,7 @@ struct ContactShareMessageCard: View {
   let card: ContactCard
 
   private var alreadyAdded: Bool {
-    session.contacts.contains { $0.id == card.memberID }
+    session.knownContact(card.memberID) != nil
   }
 
   var body: some View {

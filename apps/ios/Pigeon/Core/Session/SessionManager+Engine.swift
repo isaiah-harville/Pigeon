@@ -64,9 +64,11 @@ extension SessionManager {
         if case .message = direct { note(.messageFromUnknownSender) }
         return
       }
-      try record(direct, from: contact)
+      try record(
+        direct, from: contact, device: Data(hexEncoded: sender.memberId) ?? contact.id)
     case .group(let group): try record([group])
     case .sent(let messageID): try recordSent(messageID)
+    case .chatRenamed(let old, let new): try moveChat(from: old, to: new)
     case .contactMoved, .ignored: return
     }
   }
@@ -76,13 +78,15 @@ extension SessionManager {
   private func contact(
     for sender: ContactRef, sending event: DirectChatEvent
   ) throws -> Contact? {
-    guard let id = Data(hexEncoded: sender.memberId) else { return nil }
-    if let contact = contacts.first(where: { $0.id == id }) { return contact }
+    let ids = [sender.conversationId, sender.memberId].compactMap(Data.init(hexEncoded:))
+    if let contact = ids.lazy.compactMap(knownContact).first { return contact }
     guard case .message = event,
-      let known = try engine?.contacts().first(where: { $0.memberId == sender.memberId })
+      let known = try engine?.contacts().first(where: { $0.memberId == sender.memberId }),
+      let id = Data(hexEncoded: known.conversationId)
     else { return nil }
     let contact = Contact(known, id: id)
     contacts.append(contact)
+    try takeRestoredChat(for: id)
     return contact
   }
 
@@ -91,6 +95,7 @@ extension SessionManager {
   func refreshFromEngine() throws {
     guard let engine else { return }
     try refreshContacts(from: engine)
+    try refreshBlockedDevices(from: engine)
     let current = try engine.groups().compactMap(ChatGroup.init)
     rememberFormerRelays(changedBy: current.map { ($0.groupID, $0.relayURL) })
     if groups != current {
@@ -105,16 +110,34 @@ extension SessionManager {
   }
 
   private func refreshContacts(from engine: any MessagingClientProtocol) throws {
-    let known = Dictionary(
-      try engine.contacts().map { ($0.memberId, $0) }
-    ) { first, _ in first }
+    let known = try engine.contacts()
+    let chats = Dictionary(grouping: known, by: \.conversationId)
+    let devices = Dictionary(grouping: known, by: \.memberId)
     var updated = contacts
     for index in updated.indices {
-      guard let state = known[updated[index].id.hexEncoded] else { continue }
-      updated[index].follow(state)
+      let id = updated[index].id.hexEncoded
+      guard let states = chats[id] ?? devices[id] else { continue }
+      updated[index].follow(states)
+      if updated[index].id.isPersonID {
+        updated[index].verifiedInPerson = try engine.person(personId: id)?.isVerified ?? false
+      }
     }
     guard updated != contacts else { return }
     contacts = updated
+    guard persist() else { throw HistoryError.saveFailed }
+  }
+
+  /// Someone who is blocked can still link a device, and may write from it in a
+  /// shared group.
+  private func refreshBlockedDevices(from engine: any MessagingClientProtocol) throws {
+    var updated = blockedContacts
+    for index in updated.indices where updated[index].id.isPersonID {
+      let person = try engine.person(personId: updated[index].id.hexEncoded)
+      let devices = person?.devices.compactMap { Data(hexEncoded: $0.memberId) } ?? []
+      updated[index].devices = updated[index].devices.adding(devices)
+    }
+    guard updated != blockedContacts else { return }
+    blockedContacts = updated
     guard persist() else { throw HistoryError.saveFailed }
   }
 
@@ -147,17 +170,25 @@ extension Contact {
     let name = DisplayName.sanitize(contact.name)
     self.init(
       id: id, card: nil, displayName: name.isEmpty ? "Unnamed" : name, verifiedInPerson: false)
-    follow(contact)
+    follow([contact])
   }
 
   /// The name and the verified badge change only by the user's own action, so
   /// they never follow the engine.
-  mutating func follow(_ contact: PigeonClientSDK.Contact) {
-    relayURLs = contact.relays.compactMap(URL.init(string:))
-    preferredRelayURL = contact.preferredRelay.flatMap(URL.init(string:))
-    hasOpenChat = contact.chatOpen
-    introductionSent = contact.introductionSent
-    switch contact.relationship {
+  /// `states` holds each of the person's devices.
+  mutating func follow(_ states: [PigeonClientSDK.Contact]) {
+    if id.isPersonID {
+      linkedDevices = linkedDevices.adding(states.compactMap { Data(hexEncoded: $0.memberId) })
+    }
+    relayURLs = states.flatMap(\.relays).reduce(into: []) { urls, relay in
+      if let url = URL(string: relay), !urls.contains(url) { urls.append(url) }
+    }
+    preferredRelayURL = states.compactMap(\.preferredRelay).first.flatMap(URL.init(string:))
+    hasOpenChat = states.contains(where: \.chatOpen)
+    introductionSent = states.contains(where: \.introductionSent)
+    let accepted = states.first { $0.relationship == .contact }
+    switch (accepted ?? states.first)?.relationship {
+    case nil: return
     case .contact:
       requestState = .none
       requestCreatedAt = nil

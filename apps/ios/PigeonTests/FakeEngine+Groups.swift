@@ -40,6 +40,9 @@ nonisolated extension FakeEngine {
 
   func createGroup(name: String, memberIds: [String], relayUrl: String) async throws {
     try edit { state in
+      for member in memberIds where state.contacts[member] == nil {
+        throw MessagingError.Unknown(message: "no such contact")
+      }
       let group = Group(
         groupId: (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "")
           .lowercased(),
@@ -102,6 +105,9 @@ nonisolated extension FakeEngine {
   }
 
   func addGroupMember(groupId: String, memberId: String) throws {
+    guard try contacts().contains(where: { $0.memberId == memberId }) else {
+      throw MessagingError.Unknown(message: "no such contact")
+    }
     try change(groupId, { $0.members.append(memberId) }, .memberAdded(member: memberId))
   }
 

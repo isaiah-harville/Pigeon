@@ -79,7 +79,8 @@ extension SessionManager {
   ) -> HistoryFilePlace? {
     switch location {
     case .direct(let contactID, let messageID):
-      conversationStore.message(id: messageID, for: contactID)?.historyPlace(of: attachment.id)
+      conversationStore.message(id: messageID, for: currentChatID(contactID))?
+        .historyPlace(of: attachment.id)
     case .group(let groupID, let entryID):
       groupConversations[groupID]?.messages.first { $0.id == entryID }?
         .historyPlace(of: attachment.id)

@@ -63,15 +63,17 @@ extension SessionManager {
   private func canChange(_ message: ChatMessage, in contact: Contact) -> Bool {
     guard message.mine, message.event == nil, !message.system, !message.deletedForEveryone,
       message.delivery == .sent || message.delivery == .delivered,
-      let current = contacts.first(where: { $0.id == contact.id }),
+      let current = knownContact(contact.id),
       current.requestState == .none, canSendMessage(to: current)
     else { return false }
     return true
   }
 
-  func recordEdit(of applicationID: String, text: String, from contact: Contact) throws {
+  func recordEdit(
+    of applicationID: String, text: String, from contact: Contact, device: Data
+  ) throws {
     let now = Date()
-    guard let message = changeableDirectMessage(applicationID, from: contact),
+    guard let message = changeableDirectMessage(applicationID, from: contact, device: device),
       message.text != text,
       MessageChangeRule.allows(
         .edit(emptyText: text.isEmpty), original: original(message, in: contact),
@@ -83,8 +85,10 @@ extension SessionManager {
     guard persist() else { throw HistoryError.saveFailed }
   }
 
-  func recordDeletion(of applicationID: String, from contact: Contact) throws {
-    guard let message = changeableDirectMessage(applicationID, from: contact),
+  func recordDeletion(
+    of applicationID: String, from contact: Contact, device: Data
+  ) throws {
+    guard let message = changeableDirectMessage(applicationID, from: contact, device: device),
       MessageChangeRule.allows(
         .delete, original: original(message, in: contact), by: contact.id, at: Date())
     else { return }
@@ -111,12 +115,20 @@ extension SessionManager {
   }
 
   private func changeableDirectMessage(
-    _ applicationID: String, from contact: Contact
+    _ applicationID: String, from contact: Contact, device: Data
   ) -> ChatMessage? {
-    let id = ChatMessage.historyID(applicationID: applicationID, sender: contact.id)
-    guard let message = conversationStore.message(id: id, for: contact.id), !message.system
+    guard let id = messageID(applicationID, in: contact, from: device),
+      let message = conversationStore.message(id: id, for: contact.id), !message.system
     else { return nil }
     return message
+  }
+
+  /// The message a contact means by `wireID`. A change may come from another of
+  /// their devices than the message did.
+  func messageID(_ wireID: String, in contact: Contact, from device: Data) -> UUID? {
+    let id = ChatMessage.historyID(applicationID: wireID, sender: device)
+    if conversationStore.contains(messageID: id, for: contact.id) { return id }
+    return conversationStore.messages(for: contact.id).last { $0.wireID == wireID }?.id
   }
 
   private func original(_ message: ChatMessage, in contact: Contact) -> OriginalMessageView {

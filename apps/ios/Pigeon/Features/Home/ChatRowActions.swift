@@ -95,7 +95,7 @@ struct ChatDeletionConfirmation: ViewModifier {
   private func confirm() {
     switch pending {
     case .direct(let id):
-      if let contact = session.contacts.first(where: { $0.id == id }) {
+      if let contact = session.knownContact(id) {
         session.deleteConversation(with: contact)
       }
     case .group(let id):

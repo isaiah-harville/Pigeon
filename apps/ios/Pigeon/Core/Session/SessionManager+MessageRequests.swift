@@ -8,13 +8,19 @@ extension SessionManager {
   /// contact, but the recipient has not yet authenticated the scanner.
   @discardableResult
   func beginMessageRequest(to contactID: Data) -> Bool {
-    guard let index = contacts.firstIndex(where: { $0.id == contactID }),
+    guard let index = contactIndex(contactID),
       contacts[index].requestState == .none,
       !contacts[index].introductionSent,
       !contacts[index].introductionReceived,
       conversationStore.messages(for: contactID).allSatisfy(\.isFromElsewhere)
     else { return false }
-    guard command({ try $0.makeRequest(memberId: contactID.hexEncoded) }) else { return false }
+    guard
+      commandEachDevice(
+        of: contacts[index].id,
+        { engine, device in
+          try engine.makeRequest(memberId: device.memberId)
+        })
+    else { return false }
     contacts[index].requestState = .outgoing
     return persist()
   }
@@ -36,7 +42,12 @@ extension SessionManager {
 
   private func removeIncomingRequests(ids: [Data]) {
     let forgotten = ids.filter { id in
-      engineForgets { try $0.declineRequest(memberId: id.hexEncoded) }
+      engineForgets { engine in
+        for device in try Self.devices(of: id, in: engine)
+        where device.relationship == .incomingRequest {
+          try engine.declineRequest(memberId: device.memberId)
+        }
+      }
     }
     for id in forgotten where forgetRequestMessages(from: id) {
       activeConversationIDs.remove(id)
@@ -67,7 +78,7 @@ extension SessionManager {
   }
 
   func shareRelay(_ url: URL, with contact: Contact) {
-    guard let current = contacts.first(where: { $0.id == contact.id }),
+    guard let current = knownContact(contact.id),
       current.requestState == .none,
       relayURLs.contains(url),
       RelaySettings.sanitizeSharedRelayURLs([url.absoluteString]) == [url.absoluteString]

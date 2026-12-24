@@ -264,9 +264,15 @@ screens, not the calls:
   history on, it tells the user to remove the device from their Apple Account as well.
 - **In a chat**, a line says when a contact adds or removes a device.
 
-A chat with a contact who has several devices is one chat. The app names chats by member id
-today. History can already file a chat under a person, so unit 3 maps the two in one
-place.
+A chat with a contact who has several devices is one chat. It has the member id of their
+device as its name until they link a second one, and the person id after that.
+`conversationRenamed` says so, and the app then moves the contact, the messages' notes, the
+settings, and an open draft to the new name before it acks. A second move changes nothing, so
+one that a crash cut short is done again. History moves its own messages.
+Until the app is built to link devices, it does not ask the SDK to read device lists, so no
+chat moves. Synced history can name a person sooner, when another of the user's devices
+knows of the second device. Each message then stays in the chat of the contact this phone
+has.
 
 **The phone-to-phone move stays.** It moves the identity and ends the old phone. Linking
 keeps both.

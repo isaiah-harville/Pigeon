@@ -47,7 +47,7 @@ struct ChatsListView: View {
     .refreshable { await session.refreshChats() }
     .toolbar { toolbarContent }
     .navigationDestination(item: $openedChatID) { id in
-      if let contact = session.contacts.first(where: { $0.id == id }) {
+      if let contact = session.knownContact(id) {
         ChatView(contact: contact)
       } else if session.groups.contains(where: { $0.groupID == id }) {
         GroupChatView(groupID: id)
@@ -228,7 +228,7 @@ extension ChatsListView {
   }
 
   private var directChatRows: some View {
-    ForEach(session.listedChatContacts) { contact in
+    ForEach(session.listedChatContacts, id: \.firstDevice) { contact in
       NavigationLink {
         ChatView(contact: contact)
       } label: {
