@@ -30,10 +30,21 @@ struct AdvancedSettingsView: View {
       isPresented: $showCleanSlateConfirmation,
       titleVisibility: .visible
     ) {
-      Button("Erase and rotate identity", role: .destructive) { runCleanSlate() }
+      if mayHaveICloudCopy {
+        Button("Erase and delete from iCloud", role: .destructive) {
+          runCleanSlate(.phoneAndICloud)
+        }
+        Button("Erase this iPhone only", role: .destructive) { runCleanSlate(.phone) }
+      } else {
+        Button("Erase and rotate identity", role: .destructive) { runCleanSlate(.phone) }
+      }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("This permanently removes every message and contact. It cannot be undone.")
+      Text(
+        "This permanently removes every message and contact. It cannot be undone."
+          + (mayHaveICloudCopy
+            ? " Your history in iCloud stays there unless you delete it too, for all of your "
+              + "devices." : ""))
     }
     .alert(
       "Clean Slate failed",
@@ -135,13 +146,19 @@ struct AdvancedSettingsView: View {
     }
   }
 
-  private func runCleanSlate() {
+  private var mayHaveICloudCopy: Bool { session.cloudHistory?.settings.mayHoldCopy == true }
+
+  private func runCleanSlate(_ scope: CleanSlateScope) {
     cleanSlateRunning = true
     Task {
       do {
-        try await cleanSlateAction.perform()
+        try await cleanSlateAction.perform(scope)
       } catch is VaultError {
         cleanSlateError = "Authentication was canceled. Nothing was reset."
+      } catch CleanSlateError.notDeletedFromICloud {
+        cleanSlateError =
+          "Pigeon could not delete your history from iCloud yet, so it erased nothing. "
+          + "Menu > Devices and history says why. Try again later, or erase this iPhone only."
       } catch CleanSlateError.recoveryStateFailed {
         cleanSlateError = "The reset did not start. Check device storage and try again."
       } catch CleanSlateError.identityRotationFailed {
@@ -163,11 +180,11 @@ struct AdvancedSettingsView: View {
 }
 
 struct CleanSlateAction {
-  let perform: @MainActor () async throws -> Void
+  let perform: @MainActor (CleanSlateScope) async throws -> Void
 }
 
 private struct CleanSlateActionKey: EnvironmentKey {
-  static let defaultValue = CleanSlateAction {
+  static let defaultValue = CleanSlateAction { _ in
     throw CleanSlateError.serviceRestartFailed
   }
 }

@@ -178,12 +178,13 @@ struct PigeonApp: App {
       reason: "Remove the identity left by the previous Pigeon installation")
   }
 
-  private func performCleanSlate() async throws {
+  private func performCleanSlate(_ scope: CleanSlateScope) async throws {
     guard let current = services, vault.key != nil else {
       throw CleanSlateError.wipeFailed
     }
     try await vault.authorizeDestructiveAction(
       reason: "Erase Pigeon messages and rotate your identity")
+    if scope == .phoneAndICloud { try await current.session.deleteHistoryFromICloud() }
     let displayName = current.session.myName
     let recovery = CleanSlateRecovery()
     if try recovery.finishCleanupIfNeeded() {

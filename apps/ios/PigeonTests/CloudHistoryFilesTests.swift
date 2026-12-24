@@ -109,6 +109,14 @@ final class CloudHistoryFilesTests: CloudHistoryTestCase {
     XCTAssertTrue(kept.isInHistory)
   }
 
+  func testTheWarningCountsFilesThatGoToICloudOnceMore() async throws {
+    let (session, _) = try await phoneWithFiles(2)
+    XCTAssertEqual(session.historyFileSize, HistoryFileSize(inICloud: 6_000, onPhone: 6_000))
+    try await iCloud(session).turnOn()
+    try iCloud(session).stopSyncing()
+    XCTAssertEqual(session.historyFileSize, HistoryFileSize(inICloud: 6_000, onPhone: 0))
+  }
+
   func testAFullPhoneDoesNotSyncAgainUntilSomethingChanges() async throws {
     let (old, _) = try await phoneWithFiles(1, quiet: .zero)
     let history = try iCloud(old)

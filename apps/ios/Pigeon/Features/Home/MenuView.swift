@@ -23,9 +23,23 @@ struct MenuView: View {
       connectivitySection
       appearanceSection
       linkPreviewSection
+      historySection
       advancedSection
       activitySection
       linksSection
+    }
+  }
+
+  @ViewBuilder
+  private var historySection: some View {
+    if let history = session.cloudHistory {
+      Section {
+        NavigationLink {
+          DevicesAndHistoryView(history: history)
+        } label: {
+          Label("Devices and history", systemImage: "clock.arrow.circlepath")
+        }
+      }
     }
   }
 

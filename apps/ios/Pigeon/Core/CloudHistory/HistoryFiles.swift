@@ -15,6 +15,11 @@ nonisolated struct FileForHistory: Sendable {
   let place: HistoryFilePlace
 }
 
+nonisolated struct HistoryFileSize: Equatable {
+  let inICloud: UInt64
+  let onPhone: UInt64
+}
+
 nonisolated extension HistoryRow {
   func filesForHistory(at location: AttachmentLocation) -> [FileForHistory] {
     guard let kept, !kept.differs else { return [] }
@@ -54,6 +59,21 @@ extension SessionManager {
     return direct + grouped
   }
 
+  /// What turning iCloud history on copies. All files go to iCloud, also those
+  /// that went there before, and this phone copies those history lacks.
+  var historyFileSize: HistoryFileSize {
+    let messages = conversationStore.persistedConversations.values.joined()
+      .filter { $0.kept?.differs == false }.flatMap(\.attachments)
+    let entries = groupConversations.values.flatMap(\.messages)
+      .filter { $0.kept?.differs == false }.flatMap(\.attachments)
+    let files = (messages + entries).filter { file in
+      file.pointer != nil && (file.isInHistory || file.state == .stored)
+    }
+    return HistoryFileSize(
+      inICloud: files.reduce(0) { $0 + $1.size },
+      onPhone: files.filter { !$0.isInHistory }.reduce(0) { $0 + $1.size })
+  }
+
   func historyPlace(
     of attachment: MessageAttachment, at location: AttachmentLocation
   ) -> HistoryFilePlace? {
@@ -75,6 +95,11 @@ extension SessionManager {
   }
 }
 
+nonisolated extension CloudHistory {
+  /// Room that stays free on the phone, so that messages can still be saved.
+  static let reserve: UInt64 = 500 * 1_024 * 1_024
+}
+
 /// Files follow the messages, a few at a time, so that a new message never
 /// waits for a long upload.
 extension CloudHistory {
@@ -85,8 +110,6 @@ extension CloudHistory {
 
   private static let filesTogether = 20
   private static let bytesTogether: UInt64 = 20 * 1_024 * 1_024
-  /// Room that stays free on the phone, so that messages can still be saved.
-  private static let reserve: UInt64 = 500 * 1_024 * 1_024
 
   /// Returns whether history has more files to send than before.
   func keepSomeFiles(with client: MessagingClient) async throws -> Bool {

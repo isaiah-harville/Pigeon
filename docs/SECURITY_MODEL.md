@@ -1150,6 +1150,11 @@ device the user lost.
   The host gets the list of people the user knew.
 - Turning the backup off deletes it from the store. A copy that someone took stays
   readable with the key.
+- **In the Pigeon app** the key is offered only while iCloud history is on. It is in memory
+  while its screen is open and nowhere else. The privacy shield covers that screen in the app
+  switcher and in recordings. iOS lets no app stop a still screenshot, so the app warns the
+  user after one. The app copies the key only when the user asks, for this device only and for
+  one minute. Any app that is opened in that minute can read it.
 
 `formal/recovery_backup.pv` models the copies, the notices, and a restore.
 

@@ -8,6 +8,13 @@ enum CleanSlateError: Error, Equatable {
   case vaultRotationFailed
   case recoveryStateFailed
   case serviceRestartFailed
+  case notDeletedFromICloud
+}
+
+/// What a Clean Slate erases.
+enum CleanSlateScope {
+  case phone
+  case phoneAndICloud
 }
 
 enum CleanSlateExecutor {
