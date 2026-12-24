@@ -59,11 +59,12 @@ extension SessionManager {
   }
 
   /// Only a sent message can change: the other side must already hold, or be
-  /// about to receive, the original.
+  /// about to receive, the original. Another device's message can change once
+  /// the contact knows that both are the user's.
   private func canChange(_ message: ChatMessage, in contact: Contact) -> Bool {
     guard message.mine, message.event == nil, !message.system, !message.deletedForEveryone,
       message.delivery == .sent || message.delivery == .delivered,
-      let current = knownContact(contact.id),
+      let current = knownContact(contact.id), isSentHere(message) || current.id.isPersonID,
       current.requestState == .none, canSendMessage(to: current)
     else { return false }
     return true
@@ -97,6 +98,39 @@ extension SessionManager {
     }
     guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
+  }
+
+  /// An edit the user made on another of their devices, to a message of theirs.
+  func recordOwnEdit(
+    of wireID: String, text: String, by device: Data, to contact: Contact
+  ) throws {
+    let now = Date()
+    guard let message = ownMessage(wireID, by: device, to: contact), message.text != text,
+      MessageChangeRule.allows(
+        .edit(emptyText: text.isEmpty), original: message.original(sender: myID), by: myID,
+        at: now)
+    else { return }
+    try change(messageID: message.id, wireID: wireID, contactID: contact.id) { message in
+      message.applyEdit(text, at: now)
+    }
+  }
+
+  func recordOwnDeletion(of wireID: String, by device: Data, to contact: Contact) throws {
+    guard let message = ownMessage(wireID, by: device, to: contact),
+      MessageChangeRule.allows(
+        .delete, original: message.original(sender: myID), by: myID, at: Date())
+    else { return }
+    try change(messageID: message.id, wireID: wireID, contactID: contact.id) { message in
+      message.applyDeletionForEveryone()
+    }
+    guard persist() else { throw HistoryError.saveFailed }
+    pruneMedia()
+  }
+
+  private func ownMessage(
+    _ wireID: String, by device: Data, to contact: Contact
+  ) -> ChatMessage? {
+    changeableDirectMessage(wireID, from: contact, device: device).flatMap { $0.mine ? $0 : nil }
   }
 
   func recordRead(_ messageIDs: [String], from contact: Contact) throws {

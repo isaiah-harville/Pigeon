@@ -108,11 +108,13 @@ final class ConversationStore {
 
   /// Marks unacknowledged outbound messages older than `retention` as `.expired`
   /// so the resend queue stays bounded. Expired messages stay in history.
-  func expireStale(retention: TimeInterval, now: Date) -> Bool {
+  func expireStale(
+    retention: TimeInterval, now: Date, where isSentHere: (ChatMessage) -> Bool
+  ) -> Bool {
     var changed = false
     for contactID in Array(conversations.keys) {
       let stale = (conversations[contactID] ?? []).filter { message in
-        guard message.mine, let status = message.delivery else { return false }
+        guard message.mine, isSentHere(message), let status = message.delivery else { return false }
         return status.expired(
           age: now.timeIntervalSince(message.lastSentAt), retention: retention)
       }

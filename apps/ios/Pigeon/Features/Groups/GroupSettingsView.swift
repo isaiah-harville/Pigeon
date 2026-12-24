@@ -82,7 +82,7 @@ struct GroupSettingsView: View {
       Text(
         confirmation == .dissolve
           ? "Dissolving is permanent for every member."
-          : "You will lose access to messages sent after you leave.")
+          : leaveWarning)
     }
     .sheet(isPresented: $showAddMember) { AddGroupMemberView(groupID: groupID) }
     .modifier(GroupMemberBlockConfirmation(member: $memberToBlock))
@@ -141,7 +141,7 @@ extension GroupSettingsView {
         Avatar(mark: .group, seed: group.groupID, size: 64)
         VStack(alignment: .leading, spacing: 3) {
           Text(group.name).font(.title3.weight(.semibold))
-          Text("\(group.members.count) members · MLS epoch \(group.epoch)")
+          Text("\(session.peopleCount(group.members)) members · MLS epoch \(group.epoch)")
             .font(.footnote).foregroundStyle(.secondary)
           if !group.pendingInvitees.isEmpty {
             Text("Adding \(group.pendingInvitees.count) more…")
@@ -264,10 +264,13 @@ extension GroupSettingsView {
         } else if admin {
           Text("Admin").font(.caption).foregroundStyle(.secondary)
         }
+        if let device = session.deviceName(of: identity) {
+          Text(device).font(.caption).foregroundStyle(.secondary)
+        }
         GroupMemberBlockedCaption(member: identity)
       }
       Spacer()
-      if identity != session.myID {
+      if !session.isMine(identity) {
         memberMenu(identity, admin: admin, group: group)
       }
     }
@@ -292,6 +295,13 @@ extension GroupSettingsView {
       Image(systemName: "ellipsis.circle")
     }
     .accessibilityLabel("Actions for \(session.groupMemberName(identity))")
+  }
+
+  private var leaveWarning: String {
+    let others = session.otherOwnDevices.filter { group?.members.contains($0.id) == true }
+    let warning = "You will lose access to messages sent after you leave."
+    return others.isEmpty
+      ? warning : warning + " Your other devices stay in the group until you leave on each one."
   }
 
   private func isOwner(_ group: ChatGroup) -> Bool { group.owner == session.myID }

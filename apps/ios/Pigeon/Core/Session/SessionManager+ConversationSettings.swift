@@ -32,6 +32,18 @@ extension SessionManager {
     }
   }
 
+  /// The user read up to `date` on another device. A mark they set by hand goes
+  /// with the last unread message.
+  func noteReadElsewhere(_ conversation: ConversationID, upTo date: Date?) {
+    guard let date else { return }
+    conversationSettings.noteRead(conversation, upTo: date)
+    let settings = conversationSettings[conversation]
+    guard settings.markedUnread,
+      !incomingDates(conversation).contains(where: { $0 > settings.lastReadAt ?? .distantPast })
+    else { return }
+    conversationSettings.clearUnreadMark(conversation)
+  }
+
   func markUnread(_ conversation: ConversationID) {
     conversationSettings.markUnread(conversation)
     persist()

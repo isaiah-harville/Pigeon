@@ -12,18 +12,32 @@ extension SessionManager {
       ?? contacts.firstIndex { $0.linkedDevices.contains(id) }
   }
 
+  /// The contact with this person id, or with one of the person's devices. The
+  /// client can name a person before it renames the chat.
+  func contact(ofPerson id: Data) -> Contact? {
+    knownContact(id) ?? devices(ofPerson: id).lazy.compactMap(knownContact).first
+  }
+
+  func devices(ofPerson id: Data) -> [Data] {
+    guard id.isPersonID, let person = try? engine?.person(personId: id.hexEncoded) else {
+      return []
+    }
+    return person.devices.compactMap { Data(hexEncoded: $0.memberId) }
+  }
+
   /// What a chat is named by now. A task may have started under an earlier name.
   func currentChatID(_ id: Data) -> Data { knownContact(id)?.id ?? id }
 
   /// Someone's devices as the engine knows them. Naming, accepting, and
-  /// forgetting work on one device each.
-  static func devices(
+  /// forgetting work on one device each. The engine gives a device the person's
+  /// name only once it has heard from it.
+  func devices(
     of id: Data, in engine: any MessagingClientProtocol
   ) throws -> [PigeonClientSDK.Contact] {
-    guard id.isPersonID else {
-      return try engine.contacts().filter { $0.memberId == id.hexEncoded }
+    let names = Set((knownContact(id)?.linkedDevices ?? []).adding([id]).map(\.hexEncoded))
+    return try engine.contacts().filter { device in
+      names.contains(device.memberId) || device.conversationId == id.hexEncoded
     }
-    return try engine.contacts().filter { $0.conversationId == id.hexEncoded }
   }
 
   func commandEachDevice(
@@ -31,7 +45,7 @@ extension SessionManager {
     _ body: (any MessagingClientProtocol, PigeonClientSDK.Contact) throws -> Void
   ) -> Bool {
     command { engine in
-      let devices = try Self.devices(of: id, in: engine)
+      let devices = try devices(of: id, in: engine)
       guard !devices.isEmpty else { throw MessagingError.Unknown(message: "not a contact") }
       for device in devices { try body(engine, device) }
     }
@@ -47,7 +61,7 @@ extension SessionManager {
       ]
     }
     guard let engine, let person = try? engine.person(personId: contact.id.hexEncoded),
-      let known = try? Self.devices(of: contact.id, in: engine)
+      let known = try? devices(of: contact.id, in: engine)
     else { return [] }
     let trust = Dictionary(known.map { ($0.memberId, $0.trust) }) { first, _ in first }
     return person.devices.filter { !$0.isRejected }.compactMap { device in
@@ -63,7 +77,7 @@ extension SessionManager {
   /// A device of a contact to name in a call that puts them in a group. The
   /// client adds their others. Nil when all of them are in `members`.
   func device(of contactID: Data, toJoin members: [Data]) -> Data? {
-    guard let engine, let devices = try? Self.devices(of: contactID, in: engine) else { return nil }
+    guard let engine, let devices = try? devices(of: contactID, in: engine) else { return nil }
     return devices.lazy.filter { $0.relationship == .contact && $0.chatOpen }
       .compactMap { Data(hexEncoded: $0.memberId) }
       .first { !members.contains($0) }

@@ -4,8 +4,14 @@ import Foundation
 /// the edit and delete windows, and whether the chat shows read receipts.
 struct GroupReductionContext {
   let localMember: Data
+  /// The user's other devices.
+  var otherDevices: Set<Data> = []
   let now: Date
   let showsReadReceipts: Bool
+
+  func isMine(_ member: Data?) -> Bool {
+    member.map { $0 == localMember || otherDevices.contains($0) } ?? false
+  }
 }
 
 /// Other members choose what is in an event, so no reduction can fail: one
@@ -56,7 +62,7 @@ enum GroupEventReducer {
   ) {
     append(
       GroupChatEntry(
-        id: id, sender: status.actor, mine: status.actor == context.localMember,
+        id: id, sender: status.actor, mine: context.isMine(status.actor),
         content: .status(status)), to: &conversation)
   }
 
@@ -66,7 +72,7 @@ enum GroupEventReducer {
   ) {
     guard isCanonicalMessageID(message.id) else { return }
     var entry = GroupChatEntry(
-      id: message.id, sender: message.sender, mine: message.sender == context.localMember,
+      id: message.id, sender: message.sender, mine: context.isMine(message.sender),
       content: .message(message.text, replyToMessageID: message.replyToMessageID))
     entry.linkPreview = message.linkPreview?.cleanedForDisplay
     entry.attachments = message.attachments

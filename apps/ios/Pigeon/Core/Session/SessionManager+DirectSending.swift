@@ -42,8 +42,11 @@ extension SessionManager {
     case .relayRecommendation:
       _ = try engine.recommendRelays(
         memberId: member, relayUrls: message.relayRecommendationURLs, id: id)
-    case .contactAccepted: return
+    case .contactAccepted, .devices: return
     case nil where staysOutOfHistory(message, with: contact):
+      guard otherOwnDevices.isEmpty else {
+        throw MessagingError.Refused(message: "the user's other devices would keep it")
+      }
       let attachments = try message.attachments.forEngine()
       try handAgain(message, attachments: attachments, to: contact, through: engine)
     case nil:

@@ -276,7 +276,10 @@ extension ChatView {
           }
         }
     } else if message.system && message.event != .relayRecommendation {
-      ChatTimelineMarker(text: message.text, systemImage: ChatTimelineIcon.name(for: message.text))
+      ChatTimelineMarker(
+        text: message.text,
+        systemImage: message.event == .devices
+          ? "laptopcomputer.and.iphone" : ChatTimelineIcon.name(for: message.text))
     } else {
       messageBubble(message, showsStatus: showsStatus(message, lastOutgoingID: lastOutgoingID))
     }

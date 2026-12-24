@@ -5,8 +5,12 @@ import PigeonClientSDK
 /// message says. For one it does not hold, such as one in an ephemeral chat,
 /// the app applies the client's rules to its own copy.
 extension SessionManager {
-  var contactNames: [Data: String] {
-    Dictionary(contacts.map { ($0.id, $0.displayName) }) { first, _ in first }
+  var chatNames: ChatNames {
+    ChatNames(
+      contacts: Dictionary(contacts.map { ($0.id, $0.displayName) }) { first, _ in first },
+      devices: Dictionary(
+        contacts.flatMap { contact in contact.linkedDevices.map { ($0, contact.id) } }
+      ) { first, _ in first })
   }
 
   func show(_ contents: ChatHistory.Contents) {
@@ -36,6 +40,12 @@ extension SessionManager {
     let name = knownContact(contactID)?.displayName ?? ""
     return try history?.held(message, as: reference, contactName: name)
       ?? message
+  }
+
+  /// Every name history may see an ephemeral chat under.
+  var ephemeralChatNames: Set<Data> {
+    let theirs = contacts.filter { ephemeralContactIDs.contains($0.id) }
+    return ephemeralContactIDs.union(theirs.flatMap(\.linkedDevices))
   }
 
   /// Brings a message up to date with history after it was sent or changed.
@@ -96,7 +106,9 @@ extension SessionManager {
   /// Forgets a chat's messages for good, before the lists that name the chat.
   @discardableResult
   func clearMessages(in conversation: ConversationID) -> Bool {
-    changeHistory { try $0.clear(conversation) }
+    var devices: [Data] = []
+    if case .direct(let id) = conversation { devices = knownContact(id)?.linkedDevices ?? [] }
+    return changeHistory { try $0.clear(conversation, devices: devices) }
   }
 
   @discardableResult
@@ -127,7 +139,7 @@ extension SessionManager {
     guard persistence.save(snapshot()) else { return false }
     guard let history else { return true }
     do {
-      try history.followEphemeral(ephemeralContactIDs)
+      try history.followEphemeral(ephemeralChatNames)
       try history.save(
         direct: conversationStore.persistedConversations,
         groups: groupConversations.mapValues(\.messages))
@@ -167,6 +179,7 @@ extension SessionManager {
       blockedContacts: blockedContacts,
       myName: myName,
       conversationSettings: conversationSettings,
+      ownDevices: ownDevices,
       messagesMoved: isMoved)
   }
 }

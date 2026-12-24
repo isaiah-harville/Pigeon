@@ -86,7 +86,7 @@ final class DeliveryStatusTests: XCTestCase {
     store.record(old, for: contact, ephemeral: false)
     store.record(fresh, for: contact, ephemeral: false)
 
-    XCTAssertTrue(store.expireStale(retention: week, now: Date()))
+    XCTAssertTrue(store.expireStale(retention: week, now: Date()) { _ in true })
 
     XCTAssertEqual(store.delivery(messageID: old.id, contactID: contact), .expired)
     XCTAssertEqual(store.delivery(messageID: fresh.id, contactID: contact), .sent, "still fresh")
@@ -101,7 +101,9 @@ final class DeliveryStatusTests: XCTestCase {
     acked.date = Date().addingTimeInterval(-30 * 24 * 60 * 60)
     store.record(acked, for: contact, ephemeral: false)
 
-    XCTAssertFalse(store.expireStale(retention: 7 * 24 * 60 * 60, now: Date()), "nothing to retire")
+    XCTAssertFalse(
+      store.expireStale(retention: 7 * 24 * 60 * 60, now: Date()) { _ in true }, "nothing to retire"
+    )
     XCTAssertEqual(store.delivery(messageID: acked.id, contactID: contact), .delivered)
   }
 
@@ -116,7 +118,8 @@ final class DeliveryStatusTests: XCTestCase {
 
     store.markResending(messageID: old.id, contactID: contact, now: now)
 
-    XCTAssertFalse(store.expireStale(retention: week, now: now.addingTimeInterval(60)))
+    XCTAssertFalse(
+      store.expireStale(retention: week, now: now.addingTimeInterval(60)) { _ in true })
     XCTAssertEqual(store.delivery(messageID: old.id, contactID: contact), .sending)
     let relaunched = try roundTrip(try XCTUnwrap(store.message(id: old.id, for: contact)))
     XCTAssertEqual(

@@ -12,8 +12,9 @@ nonisolated struct PersonChats {
 
   /// `notes` name the chats this phone filed something in, by their ids.
   init(
-    of engine: any MessagingClientProtocol, contacts: Set<Data>, notes: [Data: Set<String>]
+    of engine: any MessagingClientProtocol, names: ChatNames, notes: [Data: Set<String>]
   ) throws {
+    let contacts = Set(names.contacts.keys)
     let filed = try engine.historyConversations()
     let devices = try Self.devices(
       among: contacts.union(notes.keys), filed: Set(filed), in: engine)
@@ -22,7 +23,9 @@ nonisolated struct PersonChats {
       guard case .direct(let id) = ConversationID(conversation) else { continue }
       let rows = try engine.historyMessages(conversation: conversation, before: nil, limit: .max)
       let theirs = (devices[id] ?? []).sorted { $0.lexicographicallyPrecedes($1) }
-      let main = contacts.contains(id) ? id : theirs.first(where: contacts.contains) ?? id
+      let main =
+        contacts.contains(id)
+        ? id : theirs.first(where: contacts.contains) ?? names.devices[id] ?? id
       for row in rows {
         messages[Self.chat(of: row, among: theirs, notes: notes) ?? main, default: []].append(row)
       }

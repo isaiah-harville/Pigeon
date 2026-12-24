@@ -26,6 +26,7 @@ final class SessionManager {
   var localChatIDs: Set<Data> = []
   var activeConversationIDs: Set<Data> = []
   var blockedContacts: [BlockedContact] = []
+  var ownDevices: [OwnDevice] = []
   var conversationSettings = ConversationSettingsBook()
   var myName: String = ""
   var log: [String] = []

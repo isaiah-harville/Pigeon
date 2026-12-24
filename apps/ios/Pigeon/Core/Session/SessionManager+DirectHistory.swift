@@ -13,7 +13,7 @@ extension SessionManager {
       try recordReaction(emoji, to: messageID, from: contact, device: device)
     case .ephemeralChanged(let enabled):
       guard contact.requestState == .none else {
-        try history?.setEphemeral(ephemeralContactIDs)
+        try history?.setEphemeral(ephemeralChatNames)
         return
       }
       applyEphemeral(enabled, for: contact.id, announce: true)

@@ -274,5 +274,12 @@ chat moves. Synced history can name a person sooner, when another of the user's 
 knows of the second device. Each message then stays in the chat of the contact this phone
 has.
 
+What the user does on another of their devices shows in the same chat as their own: messages,
+edits, reactions, and what they have read there. The app follows a request they answered and
+someone they blocked there too. It marks nobody verified because another device did. This
+device never sends such a message again, since only the one that wrote it knows whether it
+arrived. A message from an ephemeral time that has ended isn't sent again either once the user
+has a second device, because that device would keep it.
+
 **The phone-to-phone move stays.** It moves the identity and ends the old phone. Linking
 keeps both.

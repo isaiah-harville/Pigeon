@@ -11,27 +11,32 @@ extension SessionManager {
   /// their later KeyPackages. Their messages in shared groups still arrive,
   /// collapsed (`SessionManager+BlockedGroupMembers`).
   func blockGroupMember(_ member: Data) {
-    guard member != myID else { return }
+    guard !isMine(member) else { return }
     blockMember(id: member, displayName: groupMemberName(member))
   }
 
   func blockMember(id member: Data, displayName: String) {
     let contact = knownContact(member)
     let id = contact?.id ?? member
-    if !blockedContactIDs.contains(id) {
-      blockedContacts.append(BlockedContact(
-        id: id, displayName: displayName, devices: contact?.linkedDevices ?? []))
-    }
-    guard clearMessages(in: .direct(id)) else { return }
+    let blocked = BlockedContact(
+      id: id, displayName: displayName, devices: contact?.linkedDevices ?? [])
+    guard forget(id, as: blocked) else { return }
+    command { try Self.block(id, name: displayName, in: $0) }
+  }
+
+  /// Notes the block and forgets the chat.
+  func forget(_ id: Data, as blocked: BlockedContact) -> Bool {
+    if !blockedContactIDs.contains(blocked.id) { blockedContacts.append(blocked) }
+    guard clearMessages(in: .direct(id)) else { return false }
     conversationStore.clear(contactID: id)
     activeConversationIDs.remove(id)
     ephemeralContactIDs.remove(id)
     localChatIDs.remove(id)
     contacts.removeAll { $0.id == id }
     conversationSettings.remove(.direct(id))
-    guard persist() else { return }
+    guard persist() else { return false }
     pruneMedia()
-    command { try Self.block(id, name: displayName, in: $0) }
+    return true
   }
 
   private static func block(

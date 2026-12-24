@@ -48,7 +48,7 @@ nonisolated extension FakeEngine {
   func cancelLink() throws { throw noLinking }
   func confirmLink(device _: String) throws { throw noLinking }
   func enterLinkCode(code _: String) throws { throw noLinking }
-  func linkedDevices() throws -> [LinkedDevice] { throw noLinking }
+  func linkedDevices() throws -> [LinkedDevice] { read { $0.linkedDevices } }
   func offerLink() throws -> LinkOffer { throw noLinking }
   func offerLinkAsExisting() throws -> LinkOffer { throw noLinking }
   func pendingLink() throws -> PendingLink? { throw noLinking }

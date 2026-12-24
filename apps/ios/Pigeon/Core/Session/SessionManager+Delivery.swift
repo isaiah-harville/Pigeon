@@ -11,6 +11,7 @@ extension SessionManager {
     localChatIDs = loaded.localChatIDs
     activeConversationIDs = loaded.activeConversationIDs
     blockedContacts = loaded.blockedContacts
+    ownDevices = loaded.ownDevices
     myName = loaded.myName
     if let settings = loaded.conversationSettings {
       conversationSettings = settings
@@ -47,10 +48,13 @@ extension SessionManager {
   }
 
   /// Only a text can go out again without being recorded, so a notice from an
-  /// ephemeral time that has ended stays unsent.
+  /// ephemeral time that has ended stays unsent. The user's other devices would
+  /// record a text as well.
   func canResend(_ message: ChatMessage, to contact: Contact) -> Bool {
-    message.mine && message.delivery.map { $0 != .delivered } == true
-      && (message.event == nil || !staysOutOfHistory(message, with: contact))
+    message.mine && isSentHere(message)
+      && message.delivery.map { $0 != .delivered } == true
+      && (!staysOutOfHistory(message, with: contact)
+        || message.event == nil && otherOwnDevices.isEmpty)
   }
 
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {
@@ -64,7 +68,9 @@ extension SessionManager {
   static let deliveryRetentionWindow: TimeInterval = 7 * 24 * 60 * 60
 
   func expireStaleDeliveries(now: Date) {
-    if conversationStore.expireStale(retention: Self.deliveryRetentionWindow, now: now) {
+    let hasExpired = conversationStore.expireStale(
+      retention: Self.deliveryRetentionWindow, now: now, where: isSentHere)
+    if hasExpired {
       persist()
     }
   }

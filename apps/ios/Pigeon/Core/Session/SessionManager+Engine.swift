@@ -39,6 +39,7 @@ extension SessionManager {
   /// after a crash changes nothing.
   func recordEngineEvents() throws {
     guard let engine, isPersistenceHealthy else { return }
+    try refreshOwnDevices(from: engine)
     while let event = try nextEvent(of: engine) {
       try record(EngineEvent(event))
       try engine.ack(id: event.id)
@@ -69,6 +70,8 @@ extension SessionManager {
     case .group(let group): try record([group])
     case .sent(let messageID): try recordSent(messageID)
     case .chatRenamed(let old, let new): try moveChat(from: old, to: new)
+    case .devices(let notice, let chat, let id): try record(notice, in: chat, eventID: id)
+    case .ownDevice(let event): try record(event)
     case .contactMoved, .ignored: return
     }
   }
@@ -94,6 +97,7 @@ extension SessionManager {
   /// engine has is a request that sent nothing yet, so none is added here.
   func refreshFromEngine() throws {
     guard let engine else { return }
+    try refreshOwnDevices(from: engine)
     try refreshContacts(from: engine)
     try refreshBlockedDevices(from: engine)
     let current = try engine.groups().compactMap(ChatGroup.init)
@@ -116,8 +120,10 @@ extension SessionManager {
     var updated = contacts
     for index in updated.indices {
       let id = updated[index].id.hexEncoded
-      guard let states = chats[id] ?? devices[id] else { continue }
-      updated[index].follow(states)
+      let named = updated[index].linkedDevices.flatMap { devices[$0.hexEncoded] ?? [] }
+      if let states = chats[id] ?? devices[id] ?? (named.isEmpty ? nil : named) {
+        updated[index].follow(states)
+      }
       if updated[index].id.isPersonID {
         updated[index].verifiedInPerson = try engine.person(personId: id)?.isVerified ?? false
       }

@@ -12,6 +12,9 @@ nonisolated enum EngineEvent {
   case contactMoved(ContactRef)
   /// Someone linked a second device, and their chat has another name.
   case chatRenamed(from: Data, to: Data)
+  /// Someone's devices changed, or one of them missed something.
+  case devices(DeviceNotice, chat: Data, eventID: String)
+  case ownDevice(OwnDeviceEvent)
   /// Nothing the app records. It is acknowledged and forgotten.
   case ignored
 
@@ -25,10 +28,29 @@ nonisolated enum EngineEvent {
         switch event.body {
         case .sent(let messageID): .sent(messageID: messageID)
         case .contactRelaysChanged(let contact, _): .contactMoved(contact)
-        case .person(.conversationRenamed(let old, let new)):
-          .chatRenamed(from: member(old), to: member(new))
+        case .person(let person): Self.person(person, id: event.id)
         default: .ignored
         }
+    }
+  }
+
+  private static func person(_ event: PersonEvent, id: String) -> EngineEvent {
+    switch event {
+    case .conversationRenamed(let old, let new):
+      .chatRenamed(from: member(old), to: member(new))
+    case .devicesChanged(_, let chat, let added, let removed, let rejected, let allReplaced, _):
+      .devices(
+        .changed(DeviceListChange(
+          added: added.map(member), removed: removed.map(member), rejected: rejected.map(member),
+          allReplaced: allReplaced)),
+        chat: member(chat), eventID: id)
+    case .deviceMissedMessages(let contact):
+      .devices(.deviceMissedMessages, chat: member(contact.conversationId), eventID: id)
+    case .messagesMissed(let contact, let count):
+      .devices(.messagesMissed(count: count), chat: member(contact.conversationId), eventID: id)
+    case .ownDevice(let device, let chat, let action):
+      .ownDevice(OwnDeviceEvent(device: member(device), chat: member(chat), action: action))
+    default: .ignored
     }
   }
 
@@ -115,6 +137,10 @@ nonisolated extension SessionManager.GroupHistoryEvent {
       return (group, .changed(GroupStatusEvent(change, by: member(actor))))
     case .groupInviteeNotAdded(let group, let invitee, let reason):
       return (group, .changed(.inviteeNotAdded(subject: member(invitee), reason: reason)))
+    case .person(.groupDeviceChanged(let group, _, let device, let change, _)):
+      return (group, .changed(.deviceChanged(device: member(device), joined: change == .joined)))
+    case .person(.groupDeviceNotAdded(let group, _, let device)):
+      return (group, .changed(.deviceNotAdded(device: member(device))))
     case .groupSecurityWarning(let group, let code, let evidence):
       return (
         group, .securityWarning(code: code, evidenceID: Data(hexEncoded: evidence) ?? Data())
