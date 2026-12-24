@@ -85,7 +85,8 @@ struct MessageStatusLabel: View {
   let status: DeliveryStatus
   /// Set only when the chat shows read receipts.
   let readAt: Date?
-  let onResend: () -> Void
+  /// Nil for what can't go out again.
+  let onResend: (() -> Void)?
 
   var body: some View {
     if let readAt, !status.needsAttention {
@@ -102,13 +103,17 @@ struct MessageStatusLabel: View {
     case .sent: line("Sent", icon: "checkmark")
     case .delivered: line("Delivered", icon: "checkmark.circle.fill")
     case .failed, .expired:
-      Button(action: onResend) {
-        Label("Not delivered · Resend", systemImage: "exclamationmark.arrow.circlepath")
-          .font(.caption2.weight(.semibold))
+      if let onResend {
+        Button(action: onResend) {
+          Label("Not delivered · Resend", systemImage: "exclamationmark.arrow.circlepath")
+            .font(.caption2.weight(.semibold))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.red)
+        .accessibilityHint("Resend this message")
+      } else {
+        line("Not delivered", icon: "exclamationmark.circle")
       }
-      .buttonStyle(.plain)
-      .foregroundStyle(.red)
-      .accessibilityHint("Resend this message")
     }
   }
 
@@ -193,7 +198,7 @@ struct ReactionChip: View {
 struct MessageContextMenu: View {
   let message: ChatMessage
   let onReact: (String) -> Void
-  let onReply: () -> Void
+  var onReply: (() -> Void)?
   var onRetry: (() -> Void)?
   var onEdit: (() -> Void)?
   var onDeleteForEveryone: (() -> Void)?
@@ -210,10 +215,10 @@ struct MessageContextMenu: View {
         Label("Retry now", systemImage: "arrow.clockwise")
       }
     }
-    Button {
-      onReply()
-    } label: {
-      Label("Reply", systemImage: "arrowshape.turn.up.left")
+    if let onReply {
+      Button(action: onReply) {
+        Label("Reply", systemImage: "arrowshape.turn.up.left")
+      }
     }
     if let onEdit {
       Button(action: onEdit) {

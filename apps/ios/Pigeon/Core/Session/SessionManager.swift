@@ -119,11 +119,11 @@ final class SessionManager {
   }
 
   func send(_ text: String, to contact: Contact) {
-    send(text, replySnippet: nil, linkPreview: nil, to: contact)
+    send(text, answering: nil, linkPreview: nil, to: contact)
   }
 
   func send(
-    _ text: String, replySnippet: String?, linkPreview: MessageLinkPreview?,
+    _ text: String, answering: ChatMessage?, linkPreview: MessageLinkPreview?,
     to contact: Contact
   ) {
     guard canSendMessage(to: contact), !MessageText.isTooLong(text) else { return }
@@ -133,7 +133,7 @@ final class SessionManager {
       contacts[contactIndex].introductionSent = true
     }
     var message = ChatMessage(mine: true, text: text, pending: true)
-    message.replySnippet = replySnippet
+    message.replySnippet = answering.flatMap { quote(of: $0, to: contact) }
     message.linkPreview = linkPreview
     message.transport = outboundChannel(for: contact)
     guard record(message, for: contact.id) else { return }
@@ -164,6 +164,18 @@ extension SessionManager {
         for: contactID)
     }
     persist()
+  }
+
+  /// What a reply to `message` repeats. Nil for one from an ephemeral time that
+  /// has ended, because both sides would then keep the quote.
+  func quote(of message: ChatMessage, to contact: Contact) -> String? {
+    staysOutOfHistory(message, with: contact) ? nil : message.replySnippetText
+  }
+
+  /// Whether `message` was said in an ephemeral chat that has ended since.
+  func staysOutOfHistory(_ message: ChatMessage, with contact: Contact) -> Bool {
+    !isEphemeral(contact)
+      && !conversationStore.isSaved(messageID: message.id, contactID: contact.id)
   }
 
   private func sendEphemeralState(to contact: Contact) {

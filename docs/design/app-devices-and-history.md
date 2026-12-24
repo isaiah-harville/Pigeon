@@ -56,8 +56,13 @@ unit 2 must also say what happens to a message that history could not hold: it s
 this phone.
 
 **An ephemeral chat writes no message.** What is said in it stays in the app's memory: no
-row, no note, and no text in the SDK's list of sends under way. An edit or a deletion of
-a message from before the chat became ephemeral is still recorded, as today.
+row, no note, and no text in the SDK's list of sends under way. That stays so after the
+chat stops being ephemeral: a reply can't quote it, and a photo that finishes uploading
+late isn't recorded. A quote in what a contact sends is recorded, because it doesn't
+say where it came from. An edit or a deletion of a message from before the chat became
+ephemeral is still recorded, as today. So is the text of an edit that someone makes to an
+ephemeral message after the chat stopped being ephemeral: it waits on this phone for a
+message that never comes, and goes to no store.
 
 The app's file says which chats are ephemeral. The app hands that list to history each
 time it opens, before it reads the first event, and again whenever it ends an ephemeral

@@ -31,7 +31,7 @@ extension SessionManager {
   /// only after every chunk is stored on one of their relays.
   func send(
     _ text: String, attachments prepared: [PreparedAttachment], includingLocation: Bool,
-    replySnippet: String?, to contact: Contact
+    answering: ChatMessage?, to contact: Contact
   ) throws {
     guard canSendMessage(to: contact),
       let contactIndex = contacts.firstIndex(where: { $0.id == contact.id })
@@ -42,7 +42,7 @@ extension SessionManager {
     }
     let attachments = try sealOutgoing(prepared, includingLocation: includingLocation)
     var message = ChatMessage(mine: true, text: text, pending: true)
-    message.replySnippet = replySnippet
+    message.replySnippet = answering.flatMap { quote(of: $0, to: contact) }
     message.transport = outboundChannel(for: contact)
     message.attachments = attachments
     guard record(message, for: contact.id) else {
