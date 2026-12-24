@@ -264,7 +264,7 @@ a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes
   256 MiB, and a file only while a relay still has it, at most 30 days. The app says so.
 - **Remove a device.** One confirmation that says what happens: contacts stop sending to it,
   and it keeps what it already has. The devices that it linked go too, unless the user keeps
-  them. A group that it owns can't drop it, and the app says so before and after. The app then
+  them. An older group that it owns can't drop it, and the app says so before and after. The app then
   calls `rotateHistoryKey`, and sends iCloud nothing until that worked. With iCloud history on,
   it tells the user to remove the device from their Apple Account as well.
 - **In a chat**, a line says when a contact adds or removes a device.

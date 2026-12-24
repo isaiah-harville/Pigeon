@@ -15,7 +15,7 @@ struct OwnDeviceView: View {
 
   private var linkedByIt: [OwnDevice] { session.devicesLinked(through: device) }
   private var leaving: [OwnDevice] { [device] + linkedByIt.filter { !kept.contains($0.id) } }
-  private var ownedGroups: [ChatGroup] { session.groupsOwned(by: leaving) }
+  private var ownedGroups: [ChatGroup] { session.groupsStuck(with: leaving) }
 
   var body: some View {
     List {
@@ -75,7 +75,8 @@ struct OwnDeviceView: View {
     Section {
       ProblemText(
         "It stays in \(ownedGroups.map(\.name).formatted()) and keeps reading what is written "
-          + "there. It owns the group, so nobody can take it out. Make a new group without it.")
+          + "there. It owns the group, and nobody can take the owner out of an older group. "
+          + "Make a new group without it.")
     }
   }
 
@@ -129,7 +130,9 @@ private struct RemovedDeviceSections: View {
     if !removal.ownedGroups.isEmpty {
       Section("Still reads these groups") {
         ForEach(removal.ownedGroups, id: \.self) { Text($0) }
-        ProblemText("It owns them, so nobody can take it out. Make a new group without it.")
+        ProblemText(
+          "It owns them, and nobody can take the owner out of an older group. Make a new group "
+            + "without it.")
       }
     }
     if !removal.otherGroups.isEmpty {
@@ -138,7 +141,9 @@ private struct RemovedDeviceSections: View {
       } header: {
         Text("Still in these groups for now")
       } footer: {
-        Text("An admin's Pigeon takes it out. Until then it can read them.")
+        Text(
+          "Until an admin takes it out, it can read them. An admin's Pigeon may do that by itself. "
+            + "Ask one, to be sure.")
       }
     }
     if !removal.notTold.isEmpty {

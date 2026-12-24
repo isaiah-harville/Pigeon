@@ -9,7 +9,7 @@ struct DeviceRemoval: Equatable {
   var notTold: [String] = []
   /// Groups the device stays in, and keeps reading, for good.
   var ownedGroups: [String] = []
-  /// Groups it stays in until an admin's app takes it out.
+  /// Groups it stays in until an admin, or an admin's app, takes it out.
   var otherGroups: [String] = []
 }
 
@@ -47,9 +47,20 @@ extension SessionManager {
     return way
   }
 
-  func groupsOwned(by devices: [OwnDevice]) -> [ChatGroup] {
+  /// Groups that keep one of `devices` for good if it is removed. In one that holds
+  /// people, this device goes on as the owner instead.
+  func groupsStuck(with devices: [OwnDevice]) -> [ChatGroup] {
     let ids = Set(devices.map(\.id))
-    return groups.filter { ids.contains($0.owner) && $0.members.contains($0.owner) }
+    return groups.filter { group in
+      ids.contains(group.owner) && group.members.contains(group.owner) && !group.dissolved
+        && !group.ownersDevices.contains(myID) && !isUpgraded(group)
+    }
+  }
+
+  /// Another group took this one's place, so nobody writes here any more.
+  private func isUpgraded(_ group: ChatGroup) -> Bool {
+    let upgrade = try? engine?.groupUpgrade(groupId: group.groupID.hexEncoded)
+    return upgrade?.step == .upgraded
   }
 
   /// The caller has asked for Face ID or the passcode.
