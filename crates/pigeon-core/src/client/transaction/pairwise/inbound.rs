@@ -14,7 +14,7 @@ use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::{MlsScope, StateStore, holds_group};
 use crate::wire::{
     MAX_DIRECT_RELAY_URLS, PAIRWISE_PAYLOAD_VERSION, PROTOCOL_VERSION, decode_bounded, proto,
-    validate_device_note, validate_direct_application,
+    validate_device_note, validate_direct_application, validate_link_note,
 };
 use crate::{Error, SecureIdentity, pairwise};
 
@@ -81,10 +81,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Ok(AppliedPairwise::ChatState)
             }
             proto::pairwise_envelope::Body::Message(message) => {
-                self.stage_receive_message(&message, candidate, notices)
+                self.stage_receive_message(&message, inbound.now_ms, candidate, notices)
             }
             proto::pairwise_envelope::Body::Sealed(sealed) => {
-                self.stage_receive_sealed(&sealed, candidate, notices)
+                self.stage_receive_sealed(&sealed, inbound.now_ms, candidate, notices)
             }
         }
     }
@@ -213,6 +213,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     fn stage_receive_sealed(
         &self,
         sealed: &[u8],
+        now_ms: i64,
         candidate: &mut proto::ClientCheckpoint,
         notices: &mut Notices,
     ) -> Result<AppliedPairwise, Error> {
@@ -247,12 +248,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if pairwise::message_group_id(&message)? != chat {
             return Err(Error::InvalidSignature);
         }
-        self.stage_receive_message(&message, candidate, notices)
+        self.stage_receive_message(&message, now_ms, candidate, notices)
     }
 
     fn stage_receive_message(
         &self,
         message: &[u8],
+        now_ms: i64,
         candidate: &mut proto::ClientCheckpoint,
         notices: &mut Notices,
     ) -> Result<AppliedPairwise, Error> {
@@ -281,9 +283,24 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(AppliedPairwise::ChatState);
         }
         let index = contact_position(candidate, &peer).ok_or(Error::InvalidSignature)?;
+        candidate.pairwise_contacts[index].peer_accepts_sealed |= payload.accepts_sealed;
+        if let Some(held) = &payload.linked_devices_held {
+            self.stage_compare_links(index, held, now_ms, candidate)?;
+        }
+        match &payload.body {
+            Some(proto::pairwise_payload::Body::LinkedDevices(said)) => {
+                self.stage_hear_links(&peer, said, candidate, notices)?;
+                return Ok(AppliedPairwise::ChatState);
+            }
+            Some(proto::pairwise_payload::Body::LinkNote(note)) => {
+                validate_link_note(note)?;
+                self.stage_receive_link_note(&peer, note, notices);
+                return Ok(AppliedPairwise::ChatState);
+            }
+            _ => {}
+        }
         let contact = &mut candidate.pairwise_contacts[index];
         let admission = admit_payload(contact, &payload, peer)?;
-        contact.peer_accepts_sealed |= payload.accepts_sealed;
         Ok(AppliedPairwise::Payload(Box::new(InboundPayload {
             payload,
             contact: index,
@@ -332,6 +349,8 @@ fn admit_payload(
             return Ok(in_turn(contact, relationship));
         }
         proto::pairwise_payload::Body::DirectApplication(application) => application,
+        proto::pairwise_payload::Body::LinkedDevices(_)
+        | proto::pairwise_payload::Body::LinkNote(_) => return Err(Error::MalformedBundle),
     };
     validate_direct_application(application)?;
     let is_message = matches!(application.body, Some(Body::Message(_)));

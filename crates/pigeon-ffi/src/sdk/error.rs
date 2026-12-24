@@ -6,7 +6,7 @@ use pigeon_client::client::import::ImportError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
 use pigeon_client::history::{HistoryError, HistoryStoreError, RecoveryError};
 use pigeon_client::vault::VaultError;
-use pigeon_core::DirectoryError;
+use pigeon_core::{DirectoryError, LinkError};
 
 /// Everything the SDK can fail with. Each carries a message a host can show.
 #[derive(Debug, uniffi::Error)]
@@ -187,6 +187,8 @@ impl From<ClientError> for MessagingError {
                 | DirectoryError::InvalidName { .. }
                 | DirectoryError::OtherDirectory
                 | DirectoryError::InvalidList(_)
+                | DirectoryError::ReservedName
+                | DirectoryError::Link(LinkError::Malformed(_) | LinkError::BadSignature)
                 | DirectoryError::Conflict { .. } => Self::Invalid { message },
                 DirectoryError::NotPinned
                 | DirectoryError::NotOwnDevice
@@ -195,7 +197,8 @@ impl From<ClientError> for MessagingError {
                 | DirectoryError::NoList
                 | DirectoryError::NotAContact
                 | DirectoryError::Blocked
-                | DirectoryError::NoDevices => Self::Refused { message },
+                | DirectoryError::NoDevices
+                | DirectoryError::Link(_) => Self::Refused { message },
             },
             ClientError::Core(_) => Self::Core { message },
         }

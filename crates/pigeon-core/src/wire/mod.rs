@@ -1,6 +1,7 @@
 mod direct;
 mod limits;
 mod link_preview;
+mod linked_devices;
 mod person;
 
 use prost::Message;
@@ -10,6 +11,7 @@ use crate::Error;
 pub(crate) use direct::{direct_delivery, validate_direct_application};
 pub use limits::*;
 pub(crate) use link_preview::validate_link_preview;
+pub(crate) use linked_devices::validate_link_note;
 pub(crate) use person::validate_device_note;
 
 #[allow(dead_code)]
@@ -380,6 +382,14 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         | proto::client_command::Body::TellDeviceOfHistory(_)
         | proto::client_command::Body::WithdrawHistoryNotes(_)) => {
             person::validate_person_command(body)?
+        }
+        body @ (proto::client_command::Body::TellLinkingDevice(_)
+        | proto::client_command::Body::ConsentToLink(_)
+        | proto::client_command::Body::WithdrawLinkConsent(_)
+        | proto::client_command::Body::LinkDevice(_)
+        | proto::client_command::Body::UnlinkDevice(_)
+        | proto::client_command::Body::SetLinkedCard(_)) => {
+            linked_devices::validate_link_command(body)?
         }
         proto::client_command::Body::SendPairwiseControl(send) => {
             if send.recipient_identity.len() != IDENTITY_KEY_BYTES {

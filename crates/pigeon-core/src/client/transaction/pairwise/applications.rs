@@ -73,6 +73,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             proto::pairwise_payload::Body::GroupControl(control) => {
                 self.stage_receive_group_control(command_id, contact, control, candidate, output)
             }
+            proto::pairwise_payload::Body::LinkedDevices(_)
+            | proto::pairwise_payload::Body::LinkNote(_) => Err(Error::MalformedBundle),
         }
     }
 
@@ -127,6 +129,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Err(Error::InvalidSignature)
             }
             proto::device_note::Body::Decision(decision) => {
+                if !decision.linked_devices.is_empty() {
+                    let mut events = Vec::new();
+                    self.stage_learn_links(
+                        &MemberId::from_bytes(&sender)?,
+                        &decision.linked_devices,
+                        candidate,
+                        &mut Notices {
+                            command_id: &format!("{command_id}:learned"),
+                            events: &mut events,
+                        },
+                    )?;
+                    output.events.append(&mut events);
+                }
                 let received = proto::DeviceNoteReceived {
                     sender_member_id: sender,
                     decision: Some(decision),

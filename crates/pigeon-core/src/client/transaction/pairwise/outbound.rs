@@ -10,7 +10,7 @@ use super::{
     pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::persons::{CopyFor, address};
+use crate::client::transaction::persons::{CopyFor, address, own_account};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
 use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
@@ -64,9 +64,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             application.body,
             Some(proto::direct_application::Body::Acknowledgement(_))
         );
+        let introduces_linked_device =
+            is_message && own_account(candidate)?.is_some_and(|account| account.is_linked());
         let card = &send.sender_contact_card;
         let permitted = match relationship {
-            proto::PairwiseRelationship::Contact => card.is_empty(),
+            proto::PairwiseRelationship::Contact => card.is_empty() || introduces_linked_device,
             proto::PairwiseRelationship::OutgoingRequest => {
                 !card.is_empty() && !contact.introduction_sent && is_message
             }
@@ -95,7 +97,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::ClientFull("undelivered messages to this contact"));
         }
         let item_id = application.application_id.clone();
-        let payload = direct_application_payload(application, card.clone());
+        let knows_this_device = relationship == proto::PairwiseRelationship::Contact
+            && candidate.pairwise_contacts[index].peer_accepts_sealed;
+        let card = if knows_this_device {
+            Vec::new()
+        } else {
+            card.clone()
+        };
+        let payload = direct_application_payload(application, card);
         let items = self.stage_pairwise_payload(&item_id, index, payload, candidate)?;
         if relationship == proto::PairwiseRelationship::OutgoingRequest {
             candidate.pairwise_contacts[index].introduction_sent = true;
@@ -183,9 +192,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         item_id: &str,
         index: usize,
-        payload: proto::PairwisePayload,
+        mut payload: proto::PairwisePayload,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
+        payload.linked_devices_held = self.links_held(candidate, index)?;
         let to_own_device =
             self.is_own_device(candidate, &candidate.pairwise_contacts[index].member_id)?;
         let delivery = payload_delivery(&payload, to_own_device);

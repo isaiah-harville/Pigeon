@@ -46,6 +46,7 @@ impl Growth {
             | Body::RemovePerson(_)
             | Body::UnblockPerson(_)
             | Body::RejectDevice(_)
+            | Body::UnlinkDevice(_)
             | Body::SyncGroupDevices(_)
             | Body::RefuseGroupCommit(_)
             | Body::CloseFormerGroupMailbox(_)

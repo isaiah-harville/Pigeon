@@ -5,6 +5,7 @@ use crate::wire::{self, PROTOCOL_VERSION, proto};
 
 mod directory;
 mod group;
+mod linking;
 mod pairwise;
 
 #[derive(Clone, Debug)]

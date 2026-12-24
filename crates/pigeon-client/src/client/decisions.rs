@@ -248,6 +248,7 @@ fn about(
         member_id: hex::decode(member_id).unwrap_or_default(),
         name: name.to_owned(),
         contact_card: Vec::new(),
+        linked_devices: Vec::new(),
     }
 }
 

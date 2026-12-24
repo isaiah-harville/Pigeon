@@ -394,6 +394,8 @@ pub(super) fn group_event(body: proto::app_event::Body, members: &Members) -> Op
         | Body::DeviceListWanted(_)
         | Body::DeviceMissedMessages(_)
         | Body::DeviceNoteReceived(_)
+        | Body::LinkNoteReceived(_)
+        | Body::JoinedLinkedPerson(_)
         | Body::MessagesMissed(_) => return None,
     })
 }

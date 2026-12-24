@@ -142,6 +142,9 @@ impl DeviceList {
 
     fn checked(self) -> Result<Self, DirectoryError> {
         let invalid = DirectoryError::InvalidList;
+        if self.account.is_linked() {
+            return Err(DirectoryError::ReservedName);
+        }
         if self.version == 0 {
             return Err(invalid("versions start at 1"));
         }
@@ -214,8 +217,8 @@ fn transcript(body: &[u8]) -> Vec<u8> {
     [DEVICE_LIST_DOMAIN, body].concat()
 }
 
-/// A list whose signature a pinned key made. Only this type reaches a
-/// [`super::Person`].
+/// A list whose signature a pinned key made, or the devices that vouched for
+/// each other. Only this type reaches a [`super::Person`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldList {
     list: DeviceList,
@@ -234,7 +237,13 @@ impl HeldList {
         self.digest
     }
 
-    /// The encoded [`SignedDeviceList`], as received.
+    /// Whether both name the same devices, with the same cards.
+    pub(crate) fn has_same_devices(&self, other: &Self) -> bool {
+        self.list.devices == other.list.devices
+    }
+
+    /// The encoded [`SignedDeviceList`], as received. Empty for linked devices,
+    /// which no directory signs.
     pub fn signed(&self) -> &[u8] {
         &self.signed
     }
@@ -261,6 +270,34 @@ impl HeldList {
         Self::read(SignedDeviceList::decode(signed)?, signed)
     }
 
+    /// Devices that vouched for each other. The list has no signature, so it
+    /// passes for no directory's.
+    pub(super) fn linked(
+        account: AccountName,
+        version: u64,
+        digest: [u8; 32],
+        cards: impl IntoIterator<Item = ContactCard>,
+    ) -> Self {
+        let mut devices: Vec<_> = cards
+            .into_iter()
+            .map(|card| ListedDevice {
+                card,
+                added_version: 1,
+            })
+            .collect();
+        devices.sort_by_key(ListedDevice::member_id);
+        Self {
+            list: DeviceList {
+                account,
+                version,
+                issued_at_ms: 0,
+                devices,
+            },
+            digest,
+            signed: Vec::new(),
+        }
+    }
+
     fn read(parsed: SignedDeviceList, signed: &[u8]) -> Result<Self, DirectoryError> {
         Ok(Self {
             list: DeviceList::decode(&parsed.body)?,
@@ -269,11 +306,12 @@ impl HeldList {
         })
     }
 
-    pub(crate) fn stamp(&self) -> proto::ListStamp {
-        proto::ListStamp {
+    /// `None` for linked devices, whose version is this client's own count.
+    pub(crate) fn stamp(&self) -> Option<proto::ListStamp> {
+        (!self.list.account.is_linked()).then(|| proto::ListStamp {
             version: self.list.version,
             digest: self.digest.to_vec(),
-        }
+        })
     }
 }
 

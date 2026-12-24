@@ -14,7 +14,8 @@ use crate::client::transaction::PigeonClient;
 use crate::client::transaction::pairwise::retire_contact;
 use crate::client::{AppEvent, ClientOutput};
 use crate::directory::{
-    AccountName, DirectoryError, HeldList, ListedPerson, MAX_REMEMBERED_DEVICES, Person, PersonId,
+    AccountName, DirectoryError, HeldList, LinkError, ListedPerson, MAX_REMEMBERED_DEVICES, Person,
+    PersonId,
 };
 use crate::identity::{MemberId, SecureIdentity};
 use crate::storage::StateStore;
@@ -116,22 +117,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         notices: &mut Notices,
     ) -> Result<(), Error> {
         let id = list.person_id();
-        let PersonId::Account(digest) = id else {
-            return Err(Error::Serialization);
-        };
         let held = self.person_in(candidate, &id)?;
-        let known = match &held {
-            Some(person) => person.effective_devices(),
-            None => known_devices(candidate, &digest)?,
-        };
-        let before = match &held {
-            Some(_) => known.clone(),
-            None => known
-                .iter()
-                .filter(|device| list.lists(device))
-                .copied()
-                .collect(),
-        };
+        let (known, before) = known_before(&held, &list, candidate)?;
         let person = match held.and_then(Person::into_listed) {
             Some(mut person) => {
                 let directory = self.pinned_directory()?;
@@ -213,6 +200,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         notices: &mut Notices,
     ) -> Result<(), Error> {
         let own = own_account(candidate)?.ok_or(DirectoryError::RejectionRefused)?;
+        if own.is_linked() {
+            return Err(LinkError::UseUnlink.into());
+        }
         self.stage_rejection(
             &own.person_id(),
             device,
@@ -306,6 +296,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         if let Some(at) = position(candidate, &id) {
             candidate.persons[at].is_contact = false;
+            if !candidate.persons[at].linked_devices.is_empty() {
+                candidate.persons.remove(at);
+            }
         }
         Ok(())
     }
@@ -389,6 +382,26 @@ pub(super) fn person_id(bytes: &[u8]) -> Result<PersonId, Error> {
     Ok(PersonId::Account(
         bytes.try_into().map_err(|_| Error::InvalidKey)?,
     ))
+}
+
+/// The person's devices before `list`: all this client knew, and those of them
+/// that the user can have seen as the person's.
+pub(super) fn known_before(
+    held: &Option<Person>,
+    list: &HeldList,
+    candidate: &proto::ClientCheckpoint,
+) -> Result<(Vec<MemberId>, Vec<MemberId>), Error> {
+    if let Some(person) = held {
+        let known = person.effective_devices();
+        return Ok((known.clone(), known));
+    }
+    let known = known_devices(candidate, &list.list().account().digest())?;
+    let before = known
+        .iter()
+        .filter(|device| list.lists(device))
+        .copied()
+        .collect();
+    Ok((known, before))
 }
 
 /// The contacts who named the account before its list came, whom the user

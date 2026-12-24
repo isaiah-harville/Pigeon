@@ -16,6 +16,8 @@ pub const MAX_LINK_PREVIEW_DESCRIPTION_BYTES: usize = 1024;
 /// A contact card must fit a level-M QR code with room to spare.
 pub const MAX_CONTACT_CARD_BYTES: usize = 600;
 pub const MEMBER_ID_BYTES: usize = 48;
+/// What linked devices say of their person. It must fit one relay entry.
+pub(crate) const MAX_LINKED_DEVICES_BYTES: usize = 184 * 1024;
 pub const MAILBOX_ADDRESS_BYTES: usize = 32;
 pub(crate) const MAX_GROUP_INVITE_TICKET_BYTES: usize = 8 * 1024;
 pub(crate) const MAX_GROUP_INVITE_INTENT_BYTES: usize = 16 * 1024;

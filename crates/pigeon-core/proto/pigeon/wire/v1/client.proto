@@ -10,6 +10,7 @@ import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/link_preview.proto";
 import "pigeon/wire/v1/message_change.proto";
 import "pigeon/wire/v1/pairwise.proto";
+import "pigeon/wire/v1/linked_devices.proto";
 import "pigeon/wire/v1/person.proto";
 
 message ClientCommand {
@@ -58,6 +59,12 @@ message ClientCommand {
     SyncGroupDevices sync_group_devices = 47;
     RefuseGroupCommit refuse_group_commit = 48;
     CloseFormerGroupMailbox close_former_group_mailbox = 49;
+    TellLinkingDevice tell_linking_device = 52;
+    ConsentToLink consent_to_link = 53;
+    LinkDevice link_device = 54;
+    UnlinkDevice unlink_device = 55;
+    SetLinkedCard set_linked_card = 56;
+    WithdrawLinkConsent withdraw_link_consent = 57;
   }
 }
 
@@ -271,6 +278,8 @@ message AppEvent {
     MessagesMissed messages_missed = 38;
     GroupCommitHeld group_commit_held = 39;
     GroupDeviceNotAdded group_device_not_added = 40;
+    LinkNoteReceived link_note_received = 41;
+    JoinedLinkedPerson joined_linked_person = 42;
   }
 }
 

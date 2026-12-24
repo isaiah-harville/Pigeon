@@ -9,6 +9,7 @@
 //! and of the devices the person's other devices rejected.
 
 mod account;
+mod linked;
 mod list;
 mod person;
 mod seniority;
@@ -17,6 +18,8 @@ use core::fmt;
 
 pub(crate) use account::MAX_ACCOUNT_BYTES;
 pub use account::{AccountName, PersonId, rewrites_display};
+pub use linked::LinkError;
+pub(crate) use linked::{LinkedDevices, NewLink, consent_transcript, link_transcript};
 pub use list::{DeviceList, GroupList, HeldList, ListedDevice, PinnedDirectory, SignedDeviceList};
 pub(crate) use list::{MAX_DEVICE_LIST_BYTES, SignerId};
 pub(crate) use person::ListedPerson;
@@ -63,6 +66,12 @@ pub enum DirectoryError {
     NoDevices,
     /// The device is not one of this user's own.
     NotOwnDevice,
+    /// The name belongs to people whose devices vouch for each other. No
+    /// directory may use it.
+    ReservedName,
+    /// A device could not be linked or removed, or said something about its
+    /// person's devices that does not hold.
+    Link(LinkError),
 }
 
 impl fmt::Display for DirectoryError {
@@ -106,6 +115,11 @@ impl fmt::Display for DirectoryError {
             Self::NotOwnDevice => f.write_str(
                 "this device is not one of the account's own; apply the newest device list",
             ),
+            Self::ReservedName => f.write_str(
+                "this directory name is reserved for devices linked without a directory; use \
+                 another name",
+            ),
+            Self::Link(error) => error.fmt(f),
         }
     }
 }

@@ -25,6 +25,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             verified_policies: Default::default(),
             snapshot: Default::default(),
             directory: None,
+            reads_links: false,
+            link_notes_from: Default::default(),
         })
     }
 
@@ -48,14 +50,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let followed = self.settle(&command, followed, follow_up, Growth::Limited);
         let settled = match followed {
             Ok(settled) => settled,
-            Err(_) => {
-                match self.settle(&command, candidate, output, Growth::of(command.body()?)) {
-                    Err(Error::ClientFull(_)) if is_delivery_receipt(command.body()?) => {
-                        return Ok(ClientOutput::empty(self.state.generation));
-                    }
-                    settled => settled?,
+            Err(_) => match self.settle(&command, candidate, output, Growth::of(command.body()?)) {
+                Err(Error::ClientFull(_)) if is_delivery_receipt(command.body()?) => {
+                    return Ok(ClientOutput::empty(self.state.generation));
                 }
-            }
+                settled => settled?,
+            },
         };
         self.store.replace(
             self.state.generation,
@@ -280,7 +280,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             | proto::client_command::Body::RejectDevice(_)
             | proto::client_command::Body::TellOwnDevices(_)
             | proto::client_command::Body::TellDeviceOfHistory(_)
-            | proto::client_command::Body::WithdrawHistoryNotes(_)) => {
+            | proto::client_command::Body::WithdrawHistoryNotes(_)
+            | proto::client_command::Body::TellLinkingDevice(_)
+            | proto::client_command::Body::ConsentToLink(_)
+            | proto::client_command::Body::WithdrawLinkConsent(_)
+            | proto::client_command::Body::LinkDevice(_)
+            | proto::client_command::Body::UnlinkDevice(_)
+            | proto::client_command::Body::SetLinkedCard(_)) => {
                 if !self.stage_person_command(&effect_base, body, &mut candidate, &mut output)? {
                     return Ok(None);
                 }
@@ -313,6 +319,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         };
 
         attempt(&|candidate, output| self.stage_settle_persons(&id, candidate, output));
+        attempt(&|candidate, output| self.stage_tell_persons(&id, candidate, output));
+        attempt(&|candidate, output| self.stage_tell_links(&id, candidate, output));
         attempt(&|candidate, output| self.stage_release_held(&id, candidate, output));
         if let Ok(proto::client_command::Body::ApplyInbound(inbound)) = command.body()
             && inbound.kind == proto::OutboundKind::GroupCoordinator as i32

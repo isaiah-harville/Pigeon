@@ -49,7 +49,11 @@ pub(super) fn payload_delivery(
         Some(proto::pairwise_payload::Body::DirectApplication(application)) => {
             direct_delivery(application)
         }
-        Some(proto::pairwise_payload::Body::DeviceNote(_)) => proto::OutboundDelivery::Quiet,
+        Some(
+            proto::pairwise_payload::Body::DeviceNote(_)
+            | proto::pairwise_payload::Body::LinkedDevices(_)
+            | proto::pairwise_payload::Body::LinkNote(_),
+        ) => proto::OutboundDelivery::Quiet,
         _ => proto::OutboundDelivery::Unspecified,
     };
     match delivery {

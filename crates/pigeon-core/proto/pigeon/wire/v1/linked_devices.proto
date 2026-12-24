@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+import "pigeon/wire/v1/person.proto";
+
+// Devices of a person whom no directory lists. They vouch for each other
+// (ADR 0023, docs/design/linked-devices.md). The person is the account
+// "linked-devices.pigeon" / the first device's member id in lowercase hex.
+
+// One device says that another is the same person's, and that one agrees. Both
+// signatures are ML-DSA-65 with an empty context, by the devices' root keys.
+message DeviceLink {
+  bytes device_key = 1;
+  // The member id of the first device or of one with a link of its own.
+  bytes linked_by = 2;
+  // By linked_by, over "pigeon.device-link.v1" || first member id ||
+  // linked_by || member id of device_key.
+  bytes link_signature = 3;
+  // By device_key, over "pigeon.device-link-consent.v1" || the same.
+  bytes consent_signature = 4;
+}
+
+// The device is not the person's any more, for good.
+message RemovedDevice {
+  bytes member_id = 1;
+  // The devices whose link by member_id still stands, in ascending order.
+  repeated bytes kept_member_ids = 2;
+}
+
+// What the sending device knows of its person's devices. MLS authenticates the
+// sender, so the whole is not signed. A receiver merges it with what it holds.
+message LinkedDevices {
+  bytes first_device_key = 1;
+  // At most 16, in ascending order of device, then linked_by.
+  repeated DeviceLink links = 2;
+  // At most 400, in ascending order of member id.
+  repeated RemovedDevice removed = 3;
+  // A version 4 card of each device that is left, in ascending order.
+  repeated bytes contact_cards = 4;
+}
+
+// SHA-256 over what the sender holds about the recipient's linked devices, or
+// empty if it holds nothing. Its presence says that the sender reads them.
+message LinkedDevicesHeld {
+  bytes digest = 1;
+}
+
+// Between a new device and the one that links it. Only `consent` changes what
+// the core holds; the client makes the code out of the others.
+message LinkNote {
+  oneof body {
+    LinkHello hello = 1;
+    // New device: its 32-byte nonce.
+    bytes challenge = 2;
+    // Linking device: the 32-byte nonce it committed to.
+    bytes reveal = 3;
+    // New device: its user typed the code, and this is its consent signature.
+    bytes consent = 4;
+    // Either device: the link will not happen.
+    LinkCancelled cancelled = 5;
+  }
+}
+
+message LinkCancelled {}
+
+message LinkHello {
+  // The 32 bytes from the QR code.
+  bytes secret = 1;
+  // The first device of the person to join.
+  bytes first_member_id = 2;
+  // SHA-256 over a domain string, both member ids, the first member id, and
+  // the nonce.
+  bytes commitment = 3;
+  // What the linking device is called.
+  string name = 4;
+}
+
+// Tells a device this client has a chat with something about linking it.
+message TellLinkingDevice {
+  string note_id = 1;
+  bytes member_id = 2;
+  LinkNote note = 3;
+  // Deletes the chat with the device, once the note is ready to send.
+  bool ends_chat = 4;
+}
+
+// New device: agrees to be linked by member_id to the person whose first device
+// is first_member_id, and tells it so. This device agrees to no other person
+// after that.
+message ConsentToLink {
+  string note_id = 1;
+  bytes member_id = 2;
+  bytes first_member_id = 3;
+}
+
+// New device: its user cancelled. It joins only if it agrees again.
+message WithdrawLinkConsent {}
+
+// Links the device that sent this consent. Both cards become the person's.
+message LinkDevice {
+  bytes contact_card = 1;
+  bytes consent_signature = 2;
+  bytes own_contact_card = 3;
+}
+
+// Removes a device of this user's own, with those it linked and those that hang
+// from them, but for the ones to keep.
+message UnlinkDevice {
+  bytes member_id = 1;
+  repeated bytes kept_member_ids = 2;
+}
+
+// This device's card as its person's devices and contacts should have it.
+message SetLinkedCard {
+  bytes contact_card = 1;
+}
+
+message LinkNoteReceived {
+  bytes sender_member_id = 1;
+  LinkNote note = 2;
+}
+
+// This device became one of the person's.
+message JoinedLinkedPerson {
+  AccountName account = 1;
+  bytes linked_by = 2;
+}

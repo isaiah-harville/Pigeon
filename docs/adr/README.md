@@ -29,3 +29,4 @@ Earlier decisions live in
 | [0020](0020-pigeon-delivers-only-over-relays.md) | Pigeon delivers only over relays | Accepted |
 | [0021](0021-crates-apps-and-sdks-each-have-a-directory.md) | Crates, apps, and SDKs each have a directory | Accepted |
 | [0022](0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md) | A host may hold the vault key and the identity keys | Accepted |
+| [0023](0023-linked-devices-vouch-for-each-other.md) | Linked devices vouch for each other | Accepted |

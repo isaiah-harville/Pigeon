@@ -165,3 +165,16 @@ recovery_backup	removed-device-plants-no-key	gap	event(RestoredByAnyKey(
 recovery_backup	only-an-own-device-closes-a-recovery-key	property	event(HeardClosed(
 recovery_backup	sanity-key-restored	sanity	not event(Restored(
 recovery_backup	sanity-closing-heard	sanity	not event(HeardClosed(
+linked_devices	only-a-device-the-user-confirmed-joins	property	event(Joined(me_3,first_3,by,device_9)) && event(Owned(first
+linked_devices	device-joins-only-a-person-it-agreed-to	property	event(Joined(me_3,first_3,by,device_9)) && event(Owned(owner
+linked_devices	only-the-persons-devices-remove-one	property	event(Removed(
+linked_devices	removed-device-links-nobody	property	event(JoinedAfter(
+linked_devices	removed-device-never-comes-back	property	not event(JoinedAfter(me_3,first_3,from_1,gone,by,gone
+linked_devices	removed-device-is-not-believed	property	not event(Believed(me_3,first_3,gone,gone
+linked_devices	linked-person-is-no-directory-account	property	not (event(IsLinkedPerson(
+linked_devices	stolen-device-links-nobody	gap	event(JoinedDespiteTheft(
+linked_devices	newcomer-knows-of-a-removal	gap	not (event(BelievedNewcomer(
+linked_devices	sanity-device-joins	sanity	not event(Joined(
+linked_devices	sanity-device-joins-after-a-removal	sanity	not event(JoinedAfter(me_3,first_3,from_1,gone,by,device
+linked_devices	sanity-device-is-believed	sanity	not event(Believed(me_3,first_3,gone,teller
+linked_devices	sanity-directory-account	sanity	not event(IsDirectoryAccount(
