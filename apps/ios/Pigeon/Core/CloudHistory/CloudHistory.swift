@@ -23,6 +23,8 @@ final class CloudHistory {
     /// Other devices may hold what this phone sent, and take in its deletions.
     var wasOn = false
     var asksForOldMessages = false
+    /// When the user removed a device that still has the key.
+    var needsNewKeySince: Date?
 
     mutating func become(_ mode: Mode, mayHoldCopy: Bool) {
       if mode == .off { sendsAllAgain = true }
@@ -226,6 +228,7 @@ extension CloudHistory {
   /// Whether this phone and iCloud hold the same now.
   private func exchange(with client: MessagingClient) async -> Bool {
     do {
+      try await changeKey(of: client)
       repeat {
         guard try await exchangeEntries(with: client) else { return false }
         await watch()
@@ -243,6 +246,28 @@ extension CloudHistory {
       tryLater()
       return false
     }
+  }
+
+  /// Nothing is sent before it, because the removed device could open that. A
+  /// store that refuses a new key refuses entries too, and the sync says why.
+  private func changeKey(of client: MessagingClient) async throws {
+    while let since = settings.needsNewKeySince {
+      do {
+        try await client.rotateHistoryKey()
+      } catch MessagingError.Refused {
+        return
+      }
+      let isMet = settings.needsNewKeySince == since
+      guard !isMet || save({ $0.needsNewKeySince = nil }) else { return }
+    }
+  }
+
+  /// A removed device must not open what the user writes from here on, also if
+  /// iCloud history is off or can't be reached now. Another device may have
+  /// turned it on, and this one would use the same key. False if the note was
+  /// not saved.
+  func needsNewKey() -> Bool {
+    save { $0.needsNewKeySince = Date() }
   }
 
   private func exchangeEntries(with client: MessagingClient) async throws -> Bool {

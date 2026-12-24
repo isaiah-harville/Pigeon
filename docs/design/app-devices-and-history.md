@@ -251,7 +251,7 @@ The linking API is being built on `feat/link-devices`, and its calls are open. T
 screens, not the calls:
 
 - **Your devices**, a list in Devices and history: this device first, each with its name
-  and when it was linked.
+  and when this phone first saw it, because the SDK knows no date.
 - **Link a device.** The new device shows a QR code after "I already use Pigeon" in
   onboarding. The old one scans it, names what it is about to allow, and asks for Face ID.
   A device the user already holds makes the decision.
@@ -260,8 +260,10 @@ screens, not the calls:
   while a relay still has it, at most 30 days. The app says so. With iCloud history on, the
   new device gets them from there and the app does not ask.
 - **Remove a device.** One confirmation that says what happens: contacts stop sending to it,
-  and it keeps what it already has. The app then calls `rotateHistoryKey`. With iCloud
-  history on, it tells the user to remove the device from their Apple Account as well.
+  and it keeps what it already has. The devices that it linked go too, unless the user keeps
+  them. A group that it owns can't drop it, and the app says so before and after. The app then
+  calls `rotateHistoryKey`, and sends iCloud nothing until that worked. With iCloud history on,
+  it tells the user to remove the device from their Apple Account as well.
 - **In a chat**, a line says when a contact adds or removes a device.
 
 A chat with a contact who has several devices is one chat. It has the member id of their

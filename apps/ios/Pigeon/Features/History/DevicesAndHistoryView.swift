@@ -1,8 +1,25 @@
 import PigeonClientSDK
 import SwiftUI
 
-/// Menu > Devices and history.
+/// Menu > Devices and history. A build without iCloud has only the devices.
 struct DevicesAndHistoryView: View {
+  @Environment(SessionManager.self) private var session
+
+  var body: some View {
+    Group {
+      if let history = session.cloudHistory {
+        CloudHistoryList(history: history)
+      } else {
+        List { OwnDevicesSection() }
+      }
+    }
+    .navigationDestination(for: OwnDevice.self) { OwnDeviceView(device: $0) }
+    .navigationTitle("Devices and history")
+    .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+private struct CloudHistoryList: View {
   @Environment(SessionManager.self) private var session
   let history: CloudHistory
 
@@ -12,6 +29,7 @@ struct DevicesAndHistoryView: View {
 
   var body: some View {
     List {
+      if session.linksDevices { OwnDevicesSection() }
       switchSection
       if history.mode == .on {
         syncSection
@@ -19,8 +37,6 @@ struct DevicesAndHistoryView: View {
       }
       if history.mode == .off, history.settings.mayHoldCopy { leftCopySection }
     }
-    .navigationTitle("Devices and history")
-    .navigationBarTitleDisplayMode(.inline)
     .alert("Keep history in iCloud?", isPresented: $asksToTurnOn) {
       Button("Turn On") { Task { await history.turnOn() } }
       Button("Cancel", role: .cancel) {}

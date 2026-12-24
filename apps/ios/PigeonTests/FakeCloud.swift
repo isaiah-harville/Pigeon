@@ -8,7 +8,7 @@ import XCTest
 /// What iCloud keeps for one person, with the failures it can have.
 actor FakeCloud: HistoryStore {
   /// Nil where an entry was, so that a cursor stays good.
-  private var journal: [HistoryEntry?] = []
+  private(set) var journal: [HistoryEntry?] = []
   private var media: [Data: Data] = [:]
   private var copies: [Data: RecoveryCopy] = [:]
   private var account = "ada"
@@ -123,7 +123,9 @@ nonisolated final class FakeCloudKeys: HistoryKeyStore, @unchecked Sendable {
   private let lock = NSLock()
   private var keys: [Data: Data] = [:]
   private var isLocked = false
+  private var refusesNewKeys = false
 
+  func refuseNewKeys(_ refuses: Bool) { lock.withLock { refusesNewKeys = refuses } }
   func lockPhone(_ locked: Bool) { lock.withLock { isLocked = locked } }
 
   private func open<Value>(_ use: () -> Value) throws -> Value {
@@ -134,7 +136,12 @@ nonisolated final class FakeCloudKeys: HistoryKeyStore, @unchecked Sendable {
   }
 
   func allKeys() throws -> [Data] { try open { Array(keys.values) } }
-  func addKey(id: Data, key: Data) throws { try open { keys[id] = key } }
+  func addKey(id: Data, key: Data) throws {
+    guard !(lock.withLock { refusesNewKeys }) else {
+      throw HistoryStoreError.Unavailable(message: "no new key")
+    }
+    try open { keys[id] = key }
+  }
   func removeKey(id: Data) throws { try open { keys[id] = nil } }
 }
 
