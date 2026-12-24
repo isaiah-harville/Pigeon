@@ -73,6 +73,7 @@ extension SessionManager {
     case .chatRenamed(let old, let new): try moveChat(from: old, to: new)
     case .devices(let notice, let chat, let id): try record(notice, in: chat, eventID: id)
     case .ownDevice(let event): try record(event)
+    case .oldMessagesArrived: showOldMessages()
     case .contactMoved, .ignored: return
     }
   }
@@ -99,6 +100,7 @@ extension SessionManager {
   func refreshFromEngine() throws {
     guard let engine else { return }
     try refreshOwnDevices(from: engine)
+    try refreshOldMessages(from: engine)
     try refreshContacts(from: engine)
     try refreshBlockedDevices(from: engine)
     let current = try engine.groups().compactMap(ChatGroup.init)

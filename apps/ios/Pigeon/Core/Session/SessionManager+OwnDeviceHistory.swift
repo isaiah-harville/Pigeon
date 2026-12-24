@@ -66,6 +66,7 @@ extension SessionManager {
       contact.follow([state])
       contacts.append(contact)
       try takeRestoredChat(for: chat)
+      if conversationStore.lastNonSystem(for: chat) != nil { activeConversationIDs.insert(chat) }
     }
   }
 

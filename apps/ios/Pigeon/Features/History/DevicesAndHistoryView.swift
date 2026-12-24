@@ -10,10 +10,13 @@ struct DevicesAndHistoryView: View {
       if let history = session.cloudHistory {
         CloudHistoryList(history: history)
       } else {
-        List { OwnDevicesSection() }
+        List {
+          OwnDevicesSection()
+          OldMessagesSection()
+        }
       }
     }
-    .navigationDestination(for: OwnDevice.self) { OwnDeviceView(device: $0) }
+    .opensOwnDevices()
     .navigationTitle("Devices and history")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -29,7 +32,10 @@ private struct CloudHistoryList: View {
 
   var body: some View {
     List {
-      if session.linksDevices { OwnDevicesSection() }
+      if session.linksDevices {
+        OwnDevicesSection()
+        OldMessagesSection()
+      }
       switchSection
       if history.mode == .on {
         syncSection

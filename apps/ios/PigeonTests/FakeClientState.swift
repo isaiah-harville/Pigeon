@@ -30,6 +30,10 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   var readsLinkedDevices = false
   var pendingLink: PendingLink?
   var linkCalls: [String] = []
+  var approvals: [DeviceApproval] = []
+  var historyCodes: [HistoryCode] = []
+  var transfers: [HistoryTransfer] = []
+  var askedAs: [String] = []
   /// The introductions this client has shown its user, by sender.
   var introductions: Set<String> = []
 

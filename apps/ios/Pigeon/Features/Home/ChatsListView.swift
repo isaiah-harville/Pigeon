@@ -36,7 +36,10 @@ struct ChatsListView: View {
       }
     }
     .safeAreaInset(edge: .top, spacing: 0) {
-      if !session.hasRelay { NoRelayBanner() }
+      VStack(spacing: 0) {
+        if !session.hasRelay { NoRelayBanner() }
+        ForEach(session.oldMessages.unanswered, id: \.device) { OldMessagesBanner(approval: $0) }
+      }
     }
     .overlay(alignment: .bottomTrailing) {
       newConversationMenu
@@ -46,6 +49,7 @@ struct ChatsListView: View {
     .searchable(text: $searchText, prompt: "Search chats and messages")
     .refreshable { await session.refreshChats() }
     .toolbar { toolbarContent }
+    .opensOwnDevices()
     .navigationDestination(item: $openedChatID) { id in
       if let contact = session.knownContact(id) {
         ChatView(contact: contact)

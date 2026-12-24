@@ -61,6 +61,11 @@ struct ContentView: View {
       }
   }
 
+  private var asksForOldMessages: Bool {
+    session.cloudHistory?.asksForOldMessages == true
+      || (deviceSetup == .oldMessages && session.linksDevices && !session.isRemovedDevice)
+  }
+
   @ViewBuilder
   private var content: some View {
     if !session.isUnlocked {
@@ -68,9 +73,12 @@ struct ContentView: View {
     } else if session.myName.isEmpty {
       OnboardingNameView()
     } else if linksFirst {
-      LinkSetupView(session: session) { deviceSetup = .done }
-    } else if let history = session.cloudHistory, history.asksForOldMessages {
-      OldMessagesView(history: history)
+      LinkSetupView(session: session) { deviceSetup = $0 ? .oldMessages : .done }
+    } else if asksForOldMessages {
+      OldMessagesView(history: session.cloudHistory) {
+        session.cloudHistory?.stopAskingForOldMessages()
+        deviceSetup = .done
+      }
     } else {
       ChatsListView()
     }

@@ -84,12 +84,15 @@ struct LinkThisDeviceView: View {
 /// The step of the setup that links. It stays while the first contacts arrive.
 struct LinkSetupView: View {
   @State private var flow: LinkFlow
-  private let onDone: () -> Void
+  /// Whether the device was linked.
+  private let onDone: (Bool) -> Void
 
-  init(session: SessionManager, onDone: @escaping () -> Void) {
+  init(session: SessionManager, onDone: @escaping (Bool) -> Void) {
     _flow = State(initialValue: LinkFlow(side: .new, session: session))
     self.onDone = onDone
   }
 
-  var body: some View { LinkThisDeviceView(flow: flow, mayScan: true, onDone: onDone) }
+  var body: some View {
+    LinkThisDeviceView(flow: flow, mayScan: true) { onDone(flow.isLinked) }
+  }
 }

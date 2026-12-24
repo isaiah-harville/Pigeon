@@ -1,44 +1,101 @@
+import PigeonClientSDK
 import SwiftUI
 
 /// Asks someone on a new phone for the messages they had on another one.
 struct OldMessagesView: View {
   @Environment(SessionManager.self) private var session
-  let history: CloudHistory
+  /// Nil in a build without iCloud.
+  let history: CloudHistory?
+  let onDone: () -> Void
 
   @State private var entersKey = false
+  @State private var couldNotAsk = false
 
   var body: some View {
     NavigationStack {
       Group {
-        if history.mode == .on {
-          FetchingOldMessages(history: history, hasChats: !session.restoredChats.isEmpty) {
-            entersKey = true
-          }
+        if let history, history.mode == .on {
+          FetchingOldMessages(
+            history: history, hasChats: !session.restoredChats.isEmpty, onDone: onDone
+          ) { entersKey = true }
+        } else if !session.oldMessages.codes.isEmpty || isReceiving {
+          WaitingForOldMessages(onDone: onDone)
         } else {
           question
         }
       }
       .padding()
-      .navigationDestination(isPresented: $entersKey) { RestoreWithKeyView(history: history) }
+      .navigationDestination(isPresented: $entersKey) {
+        if let history { RestoreWithKeyView(history: history) }
+      }
     }
+  }
+
+  private var isReceiving: Bool {
+    session.oldMessages.transfers.contains { $0.direction == .receiving }
   }
 
   private var question: some View {
     OnboardingStep(
-      systemImage: "clock.arrow.circlepath", title: "Do you have old messages?",
-      text: "If you kept your history in iCloud on another device, Pigeon can bring it here. "
-        + "It then keeps this iPhone's history in iCloud too, encrypted so that neither Apple "
-        + "nor we can read it."
+      systemImage: "clock.arrow.circlepath", title: "Do you have old messages?", text: explanation
     ) {
-      if let problem = history.problem { ProblemText(problem.text) }
-      Button {
-        Task { await history.turnOn() }
-      } label: {
-        Text("Get Them from iCloud").frame(maxWidth: .infinity)
+      if let problem = history?.problem { ProblemText(problem.text) }
+      if couldNotAsk { ProblemText("Pigeon could not ask your other device. Try again.") }
+      if let history {
+        Button {
+          Task { await history.turnOn() }
+        } label: {
+          Text("Get Them from iCloud").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+      }
+      if session.canAskForOldMessages {
+        Button {
+          couldNotAsk = !session.askForOldMessages()
+        } label: {
+          Text("Get Them from My Other Device").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+      }
+      if history != nil { Button("Use My Recovery Key") { entersKey = true } }
+      Button("Not Now", action: onDone)
+    }
+  }
+
+  private var explanation: String {
+    let iCloud =
+      "If you kept your history in iCloud on another device, Pigeon can bring it here. "
+      + "It then keeps this iPhone's history in iCloud too, encrypted so that neither Apple "
+      + "nor we can read it."
+    let device = "Your other device can send its messages here. It asks you first."
+    let ways = [history == nil ? nil : iCloud, session.canAskForOldMessages ? device : nil]
+    return ways.compactMap(\.self).joined(separator: "\n\n")
+  }
+}
+
+/// The other device sends them, once the user approves it there.
+private struct WaitingForOldMessages: View {
+  @Environment(SessionManager.self) private var session
+  let onDone: () -> Void
+
+  private var received: [HistoryTransfer] {
+    session.oldMessages.transfers.filter { $0.direction == .receiving }
+  }
+
+  var body: some View {
+    OnboardingStep(
+      systemImage: "clock.arrow.circlepath",
+      title: received.isEmpty ? "Open Pigeon on your other device" : "Your old messages",
+      text: "Keep Pigeon open on both devices until they are here. It goes on while you use "
+        + "Pigeon, and Menu > Devices and history shows how far it is."
+    ) {
+      OldMessageCodes()
+      ForEach(received, id: \.self) { TransferRow(transfer: $0) }
+      Button(action: onDone) {
+        Text(received.isEmpty ? "Continue Without Waiting" : "Continue")
+          .frame(maxWidth: .infinity)
       }
       .buttonStyle(.borderedProminent)
-      Button("Use My Recovery Key") { entersKey = true }
-      Button("Not Now") { history.stopAskingForOldMessages() }
     }
   }
 }
@@ -49,6 +106,7 @@ private struct FetchingOldMessages: View {
 
   let history: CloudHistory
   let hasChats: Bool
+  let onDone: () -> Void
   let onUseKey: () -> Void
 
   @State private var hasWaitedLong = false
@@ -62,7 +120,7 @@ private struct FetchingOldMessages: View {
         Button("Use My Recovery Key", action: onUseKey)
       }
       Button {
-        history.stopAskingForOldMessages()
+        onDone()
       } label: {
         Text(isDone ? "Continue" : "Continue Without Waiting").frame(maxWidth: .infinity)
       }

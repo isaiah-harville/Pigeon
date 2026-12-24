@@ -3,6 +3,7 @@ import SwiftUI
 /// The user's devices, in Menu > Devices and history.
 struct OwnDevicesSection: View {
   @Environment(SessionManager.self) private var session
+  @AppStorage(DeviceSetup.key) private var deviceSetup = DeviceSetup.done
   @State private var linking: LinkFlow?
 
   var body: some View {
@@ -42,7 +43,11 @@ struct OwnDevicesSection: View {
     .sheet(item: $linking) { flow in
       switch flow.side {
       case .existing: LinkDeviceView(flow: flow)
-      case .new: LinkThisDeviceView(flow: flow, mayScan: false) { linking = nil }
+      case .new:
+        LinkThisDeviceView(flow: flow, mayScan: false) {
+          if flow.isLinked { deviceSetup = .oldMessages }
+          linking = nil
+        }
       }
     }
     if session.canBecomeLinkedDevice {
