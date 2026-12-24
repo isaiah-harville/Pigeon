@@ -101,6 +101,7 @@ fn send_unchecked(sender: &Member, text: &str) -> GroupCiphertext {
         root,
         message_id,
         GroupApplication::text(text.into(), None, Vec::new(), 1),
+        false,
     )
     .unwrap();
     let start = plaintext
@@ -183,6 +184,7 @@ fn text_that_is_not_utf8_is_refused_and_later_messages_still_open() {
             &alice.keys,
             &mut alice.storage,
             GroupApplication::text(b"still here".to_vec(), None, Vec::new(), 2),
+            false,
         )
         .unwrap();
     let before = bob.storage.export_checkpoint().unwrap();
@@ -213,7 +215,7 @@ fn text_and_edits_that_are_not_utf8_are_never_sent() {
         assert!(matches!(
             alice
                 .group
-                .encrypt_application(&alice.keys, &mut alice.storage, application),
+                .encrypt_application(&alice.keys, &mut alice.storage, application, false),
             Err(Error::MalformedBundle)
         ));
     }

@@ -96,6 +96,7 @@ impl GroupEngine {
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
         application: GroupApplication,
+        reads_linked_devices: bool,
     ) -> Result<GroupCiphertext, Error> {
         let sender = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         if !self.policy.members().contains(&sender) || self.policy.dissolved() {
@@ -110,6 +111,7 @@ impl GroupEngine {
             sender,
             message_id,
             application,
+            reads_linked_devices,
         )?;
         let provider = storage.provider();
         let signer = PlatformMlsSigner::new(identity);

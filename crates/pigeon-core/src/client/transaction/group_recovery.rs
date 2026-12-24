@@ -391,6 +391,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &self.identity,
             &mut mls_storage,
             GroupApplication::recovery_control(control.kind, control.recipient, control.payload),
+            self.reads_linked_groups(candidate)?,
         )?;
         save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {

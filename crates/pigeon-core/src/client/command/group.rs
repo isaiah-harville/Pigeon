@@ -352,6 +352,34 @@ impl ClientCommand {
         )
     }
 
+    /// Upgrades a group of devices to a new group of linked people. It happens once
+    /// every member's client can follow and has answered.
+    pub fn upgrade_group(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        coordinator_public_key: SigningPublicKey,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::UpgradeGroup(proto::UpgradeGroup {
+                group_id: group_id.as_bytes().to_vec(),
+                coordinator_public_key: coordinator_public_key.to_vec(),
+            }),
+        )
+    }
+
+    pub fn cancel_group_upgrade(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::CancelGroupUpgrade(proto::CancelGroupUpgrade {
+                group_id: group_id.as_bytes().to_vec(),
+            }),
+        )
+    }
+
     /// Gives up a mailbox the group left, because the relay lets this device read
     /// no more of it. The group's host gets a warning.
     pub fn close_former_group_mailbox(

@@ -94,6 +94,7 @@ pub struct AuthenticatedGroupMessage {
     sender_identity: SigningPublicKey,
     message_id: GroupMessageId,
     application: GroupApplication,
+    reads_linked_devices: bool,
 }
 
 impl AuthenticatedGroupMessage {
@@ -116,6 +117,10 @@ impl AuthenticatedGroupMessage {
     pub fn application(&self) -> &GroupApplication {
         &self.application
     }
+
+    pub(crate) fn reads_linked_devices(&self) -> bool {
+        self.reads_linked_devices
+    }
 }
 
 pub(crate) fn encode_content(
@@ -124,6 +129,7 @@ pub(crate) fn encode_content(
     sender_identity: SigningPublicKey,
     message_id: GroupMessageId,
     application: GroupApplication,
+    reads_linked_devices: bool,
 ) -> Result<Vec<u8>, Error> {
     let sender_timestamp_ms = application.sender_timestamp_ms();
     let content = proto::GroupApplicationContent {
@@ -134,6 +140,7 @@ pub(crate) fn encode_content(
         message_id: message_id.as_bytes().to_vec(),
         sender_timestamp_ms,
         body: Some(application.into_proto()?),
+        reads_linked_devices,
     };
     let bytes = content.encode_to_vec();
     if bytes.len() > MAX_GROUP_CONTENT_BYTES {
@@ -178,5 +185,6 @@ pub(crate) fn decode_content(
         sender_identity,
         message_id,
         application,
+        reads_linked_devices: content.reads_linked_devices,
     })
 }

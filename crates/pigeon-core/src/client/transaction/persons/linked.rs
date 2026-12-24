@@ -25,6 +25,7 @@ const CONTACT: i32 = proto::PairwiseRelationship::Contact as i32;
 const TELL_AGAIN_AFTER_MS: i64 = 24 * 3600 * 1000;
 /// What a stranger may leave here before the user accepts them.
 const MAX_STRANGERS_LINKS_BYTES: usize = 64 * 1024;
+pub(super) const MAX_DEVICE_WORDS: usize = 32;
 
 /// Whose notes about linking this client reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -213,7 +214,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             None if said.current().contains(by) => said.heard_first(),
             _ => return Err(LinkError::NotCurrent.into()),
         };
-        self.stage_store_links(next, spoken, candidate, notices)
+        let is_own = own_account(candidate)?.as_ref() == Some(&next.account());
+        let word = spoken
+            .as_ref()
+            .filter(|_| is_own)
+            .map(SpokenDevices::device_word);
+        self.stage_store_links(next, spoken, candidate, notices)?;
+        if let Some(word) = word {
+            keep_device_word(candidate, word)?;
+        }
+        Ok(())
     }
 
     /// Takes what another device of this user's knows about a contact. It may be
@@ -405,6 +415,36 @@ pub(in crate::client::transaction) fn own_links(
         return Ok(None);
     };
     Ok(decode(&candidate.persons[at])?.linked)
+}
+
+/// Keeps the first word of each of this user's devices. It outlasts the device, to
+/// show in its groups that it was the user's.
+fn keep_device_word(
+    candidate: &mut proto::ClientCheckpoint,
+    word: proto::DeviceWord,
+) -> Result<(), Error> {
+    let known = own_device_words(candidate)?;
+    if known.iter().any(|known| known.said_by == word.said_by) {
+        return Ok(());
+    }
+    let own = own_account(candidate)?.ok_or(Error::Serialization)?;
+    let at = position(candidate, &own.person_id()).ok_or(Error::Serialization)?;
+    let words = &mut candidate.persons[at].device_words;
+    if words.len() >= MAX_DEVICE_WORDS {
+        words.remove(0);
+    }
+    words.push(word.encode_to_vec());
+    Ok(())
+}
+
+pub(in crate::client::transaction) fn own_device_words(
+    candidate: &proto::ClientCheckpoint,
+) -> Result<Vec<proto::DeviceWord>, Error> {
+    let own = own_account(candidate)?.and_then(|own| position(candidate, &own.person_id()));
+    let words = own.map_or(&[][..], |at| &candidate.persons[at].device_words);
+    let read = |word: &Vec<u8>| proto::DeviceWord::decode(word.as_slice());
+    let words: Result<_, _> = words.iter().map(read).collect();
+    words.map_err(|_| Error::Serialization)
 }
 
 pub(super) fn pairwise_payload(body: proto::pairwise_payload::Body) -> proto::PairwisePayload {

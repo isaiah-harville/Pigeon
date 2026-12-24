@@ -9,6 +9,7 @@
 //! the same agree, in whatever order they heard it, and nothing old brings a
 //! removed device back.
 
+mod bare;
 mod graph;
 mod spoken;
 #[cfg(test)]
@@ -24,6 +25,7 @@ use super::list::HeldList;
 use super::{AccountName, DirectoryError};
 use crate::Error;
 use crate::identity::{ContactCard, MemberId, Signature, SigningPublicKey};
+pub(crate) use bare::person_named_by;
 pub(crate) use graph::DeviceGraph;
 use graph::Edge;
 pub use spoken::SpokenDevices;
@@ -125,6 +127,10 @@ pub(crate) struct NewLink {
 }
 
 impl LinkedDevices {
+    pub(crate) fn shape(&self) -> DeviceGraph<()> {
+        self.graph.shape()
+    }
+
     /// A person who is one device so far.
     pub(crate) fn first(key: SigningPublicKey, card: ContactCard) -> Self {
         let first = MemberId::of(&key);

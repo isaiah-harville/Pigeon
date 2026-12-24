@@ -71,6 +71,7 @@ fn two_member_sizes() -> BTreeMap<&'static str, usize> {
             &alice.identity,
             &mut alice.storage,
             GroupApplication::text(vec![b'x'; 21], None, Vec::new(), 1),
+            false,
         )
         .unwrap();
     sizes.insert("application message (21 B text)", ciphertext.encode().len());

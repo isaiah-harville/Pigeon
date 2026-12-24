@@ -10,6 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "proto/pigeon/wire/v1/group_persons.proto",
         "proto/pigeon/wire/v1/group.proto",
         "proto/pigeon/wire/v1/group_membership.proto",
+        "proto/pigeon/wire/v1/group_upgrade.proto",
         "proto/pigeon/wire/v1/message_change.proto",
         "proto/pigeon/wire/v1/client.proto",
         "proto/pigeon/wire/v1/checkpoint.proto",

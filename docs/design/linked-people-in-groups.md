@@ -18,7 +18,7 @@ both. Each linked person is one member with several devices.
 | Bob, a plain member, links a tablet. An admin must add it. | The tablet comes in by itself once an admin's app is online. Nobody taps anything. |
 | Alice's phone and tablet are two members. | Alice is one member. |
 
-An existing group stays as it is until its owner agrees to move it. The app then makes a new
+An existing group stays as it is until its owner agrees to upgrade it. The app then makes a new
 group with the same name and people, and closes the old one.
 
 ## The group
@@ -142,7 +142,7 @@ it has checked such a statement. Until then events name the device and no person
 
 The cost is about 14 KB for each person with two devices, once for each time people are added.
 
-## Moving a version 4 group
+## Upgrading a version 4 group
 
 **A version 4 group can't be changed in place.** The relay fixes its permanent controller, the
 owner's device, at registration. MLS lets a group require an extension only when every leaf
@@ -153,38 +153,51 @@ says so only when it joins. MLS's own answer is a new group with the same member
 ```text
 owner's app                                        every member's app
                     <-- each message says "I read version 6" --
-group_move: whom it still waits for
-move_group: the user agrees
+group_upgrade: whom it still waits for
+upgrade_group: the user agrees
                     -- offer: id of the new group -->
                                                    checks that it is the owner
                     <-- KeyPackage, own statement --
 has all of them: makes the new group
-                    -- "moved": the id ----------->
+the old group takes no more messages
+                    -- "upgraded": the id and
+                       where the Welcome is ------>
                                                    the old group takes no more messages
-                    -- where the Welcome is ------>
                                                    joins the new group
 ```
 
 **Who can read it.** A message from an app that reads version 6 and turned linked devices on
 says so in a field that older apps skip. Delivery receipts carry it too, so a group that is in
-use tells the owner's app without anybody writing. Nothing else is sent before every member
-was seen. So a released app meets no message that it can't read, and shows no warning.
+use tells the owner's app without anybody writing. An app sends an offer, an answer, or the
+end of an upgrade only while it knows that everyone in the group can read it. So a released app meets
+no message that it can't read, and shows no warning, also if someone adds it during an upgrade. One gap
+is left: whoever an admin adds in the moment between the last answer and "upgraded" stays in the
+closed group, and an admin has to add them to the new one.
 
 **The new group is made only when every member's app has answered with a KeyPackage.** That
 KeyPackage names extension `0xf005`, which is the proof: MLS refuses a leaf without it. One member
-with an older app keeps the old group as it is, for as long as they have it. `group_move` names
+with an older app keeps the old group as it is, for as long as they have it. `group_upgrade` names
 these members, and the owner can ask them to update, or remove them. Nobody is left behind by a
-timer.
+timer. When a member's own devices change, their app answers again, and when a KeyPackage expires
+after 84 days, the owner's app asks again. Where two answers don't fit together, neither counts, so
+the owner sees both names: a device that another one names as its person's says it is alone, or two
+devices removed each other. A device that was removed from its person doesn't answer. An offer that a
+member's app ignored is not repeated. The owner cancels and starts again.
 
-**Who may move it.** The owner's device, or another device of the owner's that is in the group
-too. For the second, the offer holds the proof: that device's signed statement, and the
-owner's device in it, or the consent that the owner's device signed when it was linked. A
-member's app ignores any other offer. A plain admin can't move the group.
+**Who may upgrade it.** The owner's device, or another device of the owner's that is in the group
+too. An owner's device that is linked shows its signed statement too, so members learn whom its
+person removed. For the second, the offer holds the proof: that device's signed statement, with the
+owner's device as the person's first one. If another device was first, the offer also holds what the
+owner's device itself last signed about its person, which names the same first device. The
+signed consent to a link would not do, because a user can cancel after a device signed it. A
+member's app ignores any other offer. A plain admin can't upgrade the group.
 
 **What each member's app checks.** The offer came through the old group from someone who may
-move it. The Welcome's group has the id in the offer, and the person who made the offer added
-the member. `group_move` gives the people who are in only one of the two groups, so the app can
-show that.
+upgrade it. The Welcome's group has the id in the offer, and the device that made the offer
+founded it and added the member. If that Welcome was lost, an admin of the old group can add the
+member again, once "upgraded" told the member of the new group. The Welcome alone doesn't show who
+is an admin. `group_upgrade` gives the people who are in only one of the
+two groups, so the app can show that.
 
 **What stays and what does not:**
 
@@ -197,16 +210,20 @@ show that.
 | Invite links | The old ones stop. The owner makes new ones. |
 | Removed devices | Not taken along, if the owner's app heard of the removal. |
 
-**The old group is closed and not deleted.** From "moved" on, each member's app refuses to send
+**The old group is closed and not deleted.** From "upgraded" on, each member's app refuses to send
 there and names the new group. The app keeps showing the old chat. The relay drops the
 mailbox after 30 days without use.
 
-**Members see it.** An app gets `GroupJoined` for the new group, and `group_move` links the two.
+**Members see it.** An app gets `GroupJoined` for the new group, and `group_upgrade` links the two.
 There is no new event, because apps on SDK 3.0.0 match every event. The guide tells apps to show
-a line in both chats: "Alice moved this group so that everyone's devices work in it."
+a line in both chats: "Alice upgraded this group so that everyone's devices work in it."
 
-**Only one move wins.** If two devices of the owner's start at once, the one with the lower
-member id goes on, and the other answers it. Neither can finish without the other's answer.
+**Only one upgrade wins.** If two devices of the owner's start at once, the one with the lower
+member id goes on, and the other answers it. Neither can finish without the other's answer. If the
+one that started was lost, the other one's offer says that it was removed, and members follow that
+offer instead. The first such word that a member's app follows stands, and it ignores what the removed
+device offers after that. A member who answers another offer is waited for again, so an app that
+has its old answer makes no group that leaves them behind.
 
 **The owner can cancel** until the new group is made.
 
@@ -214,7 +231,7 @@ member id goes on, and the other answers it. Neither can finish without the othe
 
 | The owner has | Result |
 | --- | --- |
-| Another linked device in the group | It moves the group, and leaves the lost one behind. The lost device can still read what is sent to the old group by a member who has not heard yet. |
+| Another linked device in the group | It upgrades the group, and leaves the lost one behind. The lost device can still read what is sent to the old group by a member who has not heard yet. |
 | Another linked device that is not in the group | Nobody can add it as the owner. Members make a new group by hand. |
 | No other device | The same. Nobody can speak for the owner. An app can offer to make a new group with the same people, which is what users do today. |
 
@@ -231,17 +248,22 @@ after its removal.
 | Removed device | Keep what it read. Read messages in the old mailbox until the removal is committed. Ask to join by an invite link as a stranger. | Read or write later, commit, come back with its key, or undo its removal. |
 | Stolen, not removed yet | What its person can: link a device, remove the others, and use the owner's role. The first commit wins. | Hide it. Each change shows in the group. |
 | Admin | Remove people, add people, and delay a device change by not committing it. | Add a device to a person, take one device out of a person, or keep a removed owner's device in when another admin's app is online. |
-| Plain member | Send any person's statement to the admins. | Make one up. Move the group. While no admin's device is in, shut others out of the mailbox, as in version 5. |
-| Old owner's stolen device, in a version 4 group | Offer a move. Members who know that it was removed ignore it. The others would follow it, as they follow the owner today, and see it. | Finish a move with an unmodified app, because the user's other device doesn't answer. |
+| Plain member | Send any person's statement to the admins. | Make one up. Upgrade the group. While no admin's device is in, shut others out of the mailbox, as in version 5. |
+| Stolen device of the owner's person, in a version 4 group | Offer an upgrade, also once it was removed. Members who know that ignore the offer. The others follow it, as they follow the owner today, and see it. So does one who answered and heard of the removal only then, because their app can't tell this from an honest upgrade whose device was lost later. With a changed app it can leave people out. | Finish an upgrade with an unmodified app while the user's other device is in the group, because that one doesn't answer. |
 | Relay | Delay or drop commits, offers, and statements. See that a second group with as many members starts. | Read, forge, or reorder what is signed. Say that a member's app is newer than it is. |
 
 Two limits are the same as in version 5. The group forgets a person who is removed, with their
 removed devices, so an admin who adds them again must hold the newer statement. And a plain
 member's lost device stays until an admin's app is online.
 
-One is new. A device that was in a version 6 group on its own, was linked by another one, and is lost
-before its app ran again, stays there as a person of its own. An admin can remove it. If it owns the
-group, nobody can. The guide says to keep the device open until linking ends.
+Three are new. A member of two groups can offer, in one that they own, the id of a new group that they
+know from the other. Members of the group that really became the new one are not affected. Someone
+else who took that offer can't be added to the new group until they leave the group with the offer.
+If a changed app on a removed device answers an upgrade as someone on their own, and the owner's app
+has not heard of the removal, it comes along as a separate person, whom an admin can remove. And a
+device that was in a version 6 group on its own, was linked by another one, and is lost before its
+app ran again, stays there as a person of its own. An admin can remove it. If it owns the group,
+nobody can. The guide says to keep the device open until linking ends.
 
 ## What each choice follows
 
@@ -262,23 +284,24 @@ We found no shipped precedent for these:
 - A group merges what a person's devices say, with no server that orders it. The group's commits
   do that.
 - A device that was a member on its own brings its role to the linked person.
-- The owner's other device moves a group with the lost device's old consent as proof.
+- The owner's other device upgrades a group with what the lost device last signed as proof.
 - Members answer an offer with a KeyPackage before the new group exists.
 
 ## Public API
 
 ```rust
-Client::group_move(&self, group_id: &str) -> Result<GroupMove, ClientError>
-Client::move_group(&mut self, group_id: &str) -> Result<(), ClientError>
-Client::cancel_group_move(&mut self, group_id: &str) -> Result<(), ClientError>
+Client::group_upgrade(&self, group_id: &str) -> Result<GroupUpgrade, ClientError>
+Client::upgrade_group(&mut self, group_id: &str, coordinator: SigningPublicKey) -> Result<(), ClientError>
+Client::cancel_group_upgrade(&mut self, group_id: &str) -> Result<(), ClientError>
 
-GroupMove {
-    step: GroupMoveStep,
+GroupUpgrade {
+    step: GroupUpgradeStep,
     waiting_for: Vec<String>,        // member ids whose app is too old or has not answered
-    other_group: Option<String>,     // the new group's id, or the old one's
+    other_group: Option<String>,     // the new group's id, or in the new group the old one's
     only_here: Vec<String>,          // member ids in this group and not in the other one
+    can_cancel: bool,                // this device started it
 }
-enum GroupMoveStep { NotNeeded, NotAllowed, Ready, Started, Moved, MovedHere }
+enum GroupUpgradeStep { NotNeeded, NotAllowed, Ready, Started, Upgraded }
 ```
 
 `Group::persons`, `GroupDeviceChanged`, and `GroupDeviceNotAdded` serve version 6 as they do
@@ -289,7 +312,7 @@ version 5. Nothing of SDK 3.0.0 changes its shape.
 - `formal/linked_groups.pv`: a device enters a person of the group only if a current device linked it
   and it agreed; a device leaves a person only by the word of one that the group counts; a
   removed device's word changes nothing; a removed device learns no later message.
-- `formal/group_move.pv`: a member joins a new group only by an offer from the owner's person; the new
+- `formal/group_upgrade.pv`: a member joins a new group only by an offer from the owner's person; the new
   group is made only with those who can read it; nobody whom the owner's app left out learns
   its messages.
 
@@ -298,6 +321,6 @@ version 5. Nothing of SDK 3.0.0 changes its shape.
 1. `docs(design): groups that know linked people`
 2. `feat(core): linked devices sign what they say`
 3. `feat(core): groups of linked people`, with `linked_groups.pv` and end-to-end runs
-4. `feat(core): move a group to a new one`, with `group_move.pv`
-5. `feat(client): move a group`, with an end-to-end run
-6. `feat(sdk): move groups from Swift and Python`, with the guide
+4. `feat(core): upgrade a group to a new one`, with `group_upgrade.pv`
+5. `feat(client): upgrade a group`, with an end-to-end run
+6. `feat(sdk): upgrade groups from Swift and Python`, with the guide

@@ -256,6 +256,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     return Ok(None);
                 }
             }
+            proto::client_command::Body::UpgradeGroup(start) => {
+                if !self.stage_start_group_upgrade(start, &mut candidate)? {
+                    return Ok(None);
+                }
+            }
+            proto::client_command::Body::CancelGroupUpgrade(cancel) => {
+                if !self.stage_cancel_group_upgrade(cancel, &mut candidate) {
+                    return Ok(None);
+                }
+            }
             proto::client_command::Body::CloseFormerGroupMailbox(close) => {
                 if !close_former_mailbox(&effect_base, close, &mut candidate, &mut output)? {
                     return Ok(None);
@@ -346,6 +356,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         attempt(&|candidate, _| self.stage_end_hopeless_leaves(candidate));
         attempt(&|candidate, output| self.stage_join_waiting(&id, candidate, output));
         attempt(&|candidate, output| self.stage_add_pending_invitees(&id, candidate, output));
+        attempt(&|candidate, output| self.stage_go_on_with_upgrades(&id, candidate, output));
         attempt(&|candidate, output| self.stage_send_group_welcomes(candidate, output));
         staged
     }

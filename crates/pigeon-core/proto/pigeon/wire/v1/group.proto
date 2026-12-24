@@ -3,6 +3,7 @@ syntax = "proto3";
 package pigeon.wire.v1;
 
 import "pigeon/wire/v1/attachment.proto";
+import "pigeon/wire/v1/group_upgrade.proto";
 import "pigeon/wire/v1/group_persons.proto";
 import "pigeon/wire/v1/link_preview.proto";
 import "pigeon/wire/v1/person.proto";
@@ -236,6 +237,14 @@ message StoredGroup {
   // Policy version 6 only: member ids of devices that this client saw a signed
   // statement for, in ascending order.
   repeated bytes shown_member_ids = 13;
+  // Policy version 4 only: member ids whose last message showed that their client
+  // reads linked devices.
+  repeated bytes reading_member_ids = 14;
+  StoredGroupUpgrade upgrade = 15;
+  // The group that this one replaces, or empty.
+  bytes upgraded_from = 16;
+  // Root keys of the admins in that group whom this client still has to promote.
+  repeated bytes admins_to_promote = 17;
 }
 
 // A relay mailbox the group left with its lost admin devices. Members read what
@@ -398,7 +407,10 @@ message GroupApplicationContent {
     GroupTyping typing = 17;
     GroupDeviceRequest device_request = 18;
     GroupDeviceWelcome device_welcome = 19;
+    GroupUpgradeNote upgrade = 20;
   }
+  // The sender's client reads groups of linked people.
+  bool reads_linked_devices = 21;
 }
 
 message GroupText {

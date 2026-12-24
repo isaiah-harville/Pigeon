@@ -82,6 +82,16 @@ impl Groups {
         self.logs.remove(coordination_id);
     }
 
+    pub fn lose_welcomes(&mut self) {
+        self.drops.clear();
+    }
+
+    pub fn swap_last(&mut self, coordination_id: &[u8]) {
+        let entries = &mut self.logs.get_mut(coordination_id).unwrap().entries;
+        let last = entries.len() - 1;
+        entries.swap(last - 1, last);
+    }
+
     /// Every device of one person gets a chat with every device of the other.
     pub fn meet(&mut self, one: (&str, &[u8]), other: (&str, &[u8])) {
         self.devices.add(one.1, other.0);

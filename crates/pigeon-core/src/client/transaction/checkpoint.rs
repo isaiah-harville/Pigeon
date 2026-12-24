@@ -1,5 +1,8 @@
+use super::group_devices::still_members;
 use crate::Error;
-use crate::group::{ChainPlace, CoordinatorChain, GroupEngine, GroupId, PigeonGroupPolicy};
+use crate::group::{
+    ChainPlace, CoordinatorChain, GroupEngine, GroupId, PigeonGroupPolicy, PolicyError,
+};
 use crate::identity::SigningPublicKey;
 use crate::storage::{MlsScope, TransactionalOpenMlsStorage};
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
@@ -75,10 +78,24 @@ pub(super) fn stored_group_at(
         policy_revision: policy.revision(),
         policy: policy.encode(),
         coordinator_chain: chain.encode(),
-        held_commit: None,
-        former_mailboxes: Vec::new(),
-        shown_member_ids: Vec::new(),
+        ..Default::default()
     }
+}
+
+/// Keeps what this client knew of the group beside the state that a commit replaced.
+pub(super) fn carry_over(
+    before: &proto::StoredGroup,
+    policy: &PigeonGroupPolicy,
+    after: &mut proto::StoredGroup,
+) {
+    after.former_mailboxes.clone_from(&before.former_mailboxes);
+    after.shown_member_ids = still_members(&before.shown_member_ids, policy);
+    after.reading_member_ids = still_members(&before.reading_member_ids, policy);
+    after.upgrade.clone_from(&before.upgrade);
+    after.upgraded_from.clone_from(&before.upgraded_from);
+    after
+        .admins_to_promote
+        .clone_from(&before.admins_to_promote);
 }
 
 pub(super) fn stored_chain(
@@ -121,7 +138,8 @@ pub(super) fn find_stored_group(
         .ok_or(Error::InvalidKey)
 }
 
-/// Like [`find_stored_group`], for sending to the group or changing it.
+/// Like [`find_stored_group`], for sending to the group or changing it. One that
+/// upgraded to a new group is closed.
 pub(super) fn find_open_group(
     candidate: &proto::ClientCheckpoint,
     group_id: &[u8],
@@ -129,6 +147,9 @@ pub(super) fn find_open_group(
     let stored = find_stored_group(candidate, group_id)?;
     if stored.held_commit.is_some() {
         return Err(Error::GroupHeld);
+    }
+    if super::group_upgrade::has_upgraded(&stored) {
+        return Err(PolicyError::Terminal.into());
     }
     Ok(stored)
 }

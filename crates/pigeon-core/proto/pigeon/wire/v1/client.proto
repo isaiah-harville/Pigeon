@@ -5,6 +5,7 @@ package pigeon.wire.v1;
 import "pigeon/wire/v1/attachment.proto";
 import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
+import "pigeon/wire/v1/group_upgrade.proto";
 import "pigeon/wire/v1/group_persons.proto";
 import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/link_preview.proto";
@@ -65,6 +66,8 @@ message ClientCommand {
     UnlinkDevice unlink_device = 55;
     SetLinkedCard set_linked_card = 56;
     WithdrawLinkConsent withdraw_link_consent = 57;
+    UpgradeGroup upgrade_group = 58;
+    CancelGroupUpgrade cancel_group_upgrade = 59;
   }
 }
 
@@ -445,6 +448,7 @@ message GroupState {
   HeldGroupCommit held_commit = 19;
   // Where the host still fetches messages, and nothing else.
   repeated FormerGroupMailbox former_mailboxes = 22;
+  GroupUpgradeState upgrade = 23;
 }
 
 message GroupPersonState {

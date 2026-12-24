@@ -131,6 +131,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     persons: self.group_persons_snapshot(stored, &policy)?,
                     held_commit: stored.held_commit.clone(),
                     former_mailboxes: stored.former_mailboxes.clone(),
+                    upgrade: Some(self.group_upgrade_state(stored, &policy)?),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;

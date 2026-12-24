@@ -194,6 +194,16 @@ linked_groups	sanity-lone-device-taken	sanity	not event(LoneDeviceTaken(
 linked_groups	sanity-lost-owner-dropped	sanity	not event(LostOwnerDropped(me_2,first_2,from_1,actor
 linked_groups	sanity-device-added-after-a-removal	sanity	not event(AddedAfter(me_2,first_2,from_1,gone,by,device
 linked_groups	sanity-device-added-as-another	sanity	not event(AddedAsAnother(me_2,gone,device
+group_upgrade	members-upgrade-only-when-the-owners-user-agreed	property	event(Joined(me
+group_upgrade	members-join-the-group-that-the-upgrader-made	property	event(JoinedAt(
+group_upgrade	no-offer-to-an-app-that-cannot-read-it	property	event(Offered(
+group_upgrade	nobody-is-added-without-an-answer	property	event(Added(
+group_upgrade	a-device-left-out-learns-nothing-of-the-new-group	property	not event(Learned(
+group_upgrade	nobody-follows-a-device-known-as-removed	property	not event(JoinedKnowing(
+group_upgrade	stolen-device-takes-nobody-along	gap	event(JoinedDespiteTheft(
+group_upgrade	sanity-member-upgraded	sanity	not event(Joined(
+group_upgrade	sanity-another-device-upgrades-the-group	sanity	event(Joined(witness
+group_upgrade	sanity-member-added-to-the-new-group	sanity	not event(Added(
 device_linking	new-device-agrees-only-to-its-own-person	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,linker_3
 device_linking	new-device-agrees-to-that-person-id	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,first_1
 device_linking	person-links-only-a-device-they-hold-and-that-agreed	property	event(Linked(

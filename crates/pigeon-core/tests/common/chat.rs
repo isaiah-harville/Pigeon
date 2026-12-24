@@ -18,11 +18,15 @@ pub fn client(seed: u8) -> Client {
 }
 
 /// A client that launches from `state`, as saved by the client with `seed`.
-pub fn launched(mut state: wire_proto::ClientCheckpoint, seed: u8) -> Client {
+pub fn launched(state: wire_proto::ClientCheckpoint, seed: u8) -> Client {
+    launched_as(state, TestIdentity::new(seed))
+}
+
+pub fn launched_as(mut state: wire_proto::ClientCheckpoint, identity: TestIdentity) -> Client {
     state.generation = 1;
     let mut store = MemoryStateStore::default();
     store.replace(0, super::sealed(&state)).unwrap();
-    Client::new(store, TestIdentity::new(seed)).unwrap()
+    Client::new(store, identity).unwrap()
 }
 
 pub fn member(seed: u8) -> MemberId {

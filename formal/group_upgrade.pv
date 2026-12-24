@@ -1,0 +1,206 @@
+(* Replacing a group of devices with a group of linked people (ADR 0024,
+   docs/design/linked-people-in-groups.md).
+
+   The attacker is the network, the relay, and any member of the old group, also an
+   admin. It may steal any device of the owner's person, and the owner's device may
+   have agreed to join a person of the attacker's before its user cancelled that.
+
+   What MLS proves is assumed: a message in the old group is its sender's, written
+   here as a signature by the sender's root key, and a Welcome opens only with the
+   KeyPackage it is for.
+
+   Code:
+   - crates/pigeon-core/src/client/transaction/group_upgrade/proof.rs `owner_claim`, `prove`,
+     `may_upgrade`.
+   - crates/pigeon-core/src/directory/linked/bare.rs `person_named_by`.
+   - crates/pigeon-core/src/client/transaction/group_upgrade/notes.rs
+     `stage_take_upgrade_offer`, `stage_take_upgrade_answer`, `stage_follow_upgrade`,
+     `replaced_group`.
+   - crates/pigeon-core/src/client/transaction/group_upgrade/steps.rs
+     `stage_make_upgrade`, `stage_answer_offer`.
+
+   The owner has two linked devices, and either may be the one that owns the old
+   group. One other member stands for them all. *)
+
+free net: channel.
+
+type root.
+type rootpub.
+type memberid.
+type groupid.
+type initkey.
+type initpub.
+
+fun pk(root): rootpub.
+fun sign(root, bitstring): bitstring.
+reduc forall k: root, m: bitstring; checksign(sign(k, m), pk(k), m) = true.
+fun member_id(rootpub): memberid.
+
+fun init_pub(initkey): initpub.
+fun seal(bitstring, initpub): bitstring.
+reduc forall m: bitstring, k: initkey; open(seal(m, init_pub(k)), k) = m.
+
+fun link_transcript(memberid, memberid, memberid): bitstring [data].
+fun consent_transcript(memberid, memberid, memberid): bitstring [data].
+(* The first device, and one that it linked. *)
+fun devices(memberid, memberid): bitstring [data].
+fun spoken_transcript(memberid, bitstring): bitstring [data].
+
+fun in_group(groupid, bitstring): bitstring [data].
+const reads_linked_devices: bitstring [data].
+fun offer(groupid): bitstring [data].
+fun upgraded(groupid): bitstring [data].
+
+fun join_request(groupid, memberid): bitstring [data].
+fun join_material(groupid, memberid, initpub): bitstring [data].
+fun group_info(groupid, bitstring): bitstring [data].
+
+event UserAgreed(memberid, memberid, groupid, groupid).
+event Stolen(memberid, memberid).
+event OwnedBy(groupid, memberid, memberid).
+event Reads(memberid, groupid).
+event Answered(memberid, memberid, groupid).
+event Offered(memberid, memberid, groupid).
+event Added(memberid, memberid, groupid, groupid).
+event Joined(memberid, memberid, memberid, groupid, groupid).
+event JoinedDespiteTheft(memberid, memberid, memberid, groupid, groupid).
+event JoinedKnowing(memberid, memberid, memberid).
+event Learned(memberid, memberid, groupid).
+event Founded(memberid, groupid, bitstring).
+event JoinedAt(memberid, memberid, memberid, groupid, bitstring).
+
+(* The owner's device, or another of the same person's. *)
+let Upgrader(first: memberid, me: root, old: groupid, member: rootpub) =
+  let local = member_id(pk(me)) in
+  new next: groupid;
+  event UserAgreed(first, local, old, next);
+  in(net, seen: bitstring);
+  if checksign(seen, member, in_group(old, reads_linked_devices)) then
+  event Offered(local, member_id(member), old);
+  out(net, (next, sign(me, in_group(old, offer(next))), sign(me, join_request(next, local))));
+  in(net, (init: initpub, material: bitstring));
+  if checksign(material, member, join_material(next, local, init)) then
+  event Added(local, member_id(member), old, next);
+  new epoch: bitstring;
+  event Founded(local, next, epoch);
+  out(net, sign(me, in_group(old, upgraded(next))));
+  out(net, seal((epoch, sign(me, group_info(next, epoch))), init));
+  in(net, learned: bitstring);
+  if learned = epoch then
+  event Learned(local, member_id(member), next).
+
+(* What a member does once it takes the offer of `sender_key`. *)
+let Follow(me: root, old: groupid, owner: memberid, first: memberid, sender_key: rootpub, next: groupid, gone: memberid) =
+  let local = member_id(pk(me)) in
+  let sender = member_id(sender_key) in
+  new init: initkey;
+  event Answered(local, sender, next);
+  out(net, (init_pub(init), sign(me, join_material(next, sender, init_pub(init)))));
+  in(net, note: bitstring);
+  if checksign(note, sender_key, in_group(old, upgraded(next))) then
+  in(net, welcome: bitstring);
+  let (epoch: bitstring, founded: bitstring) = open(welcome, init) in
+  if checksign(founded, sender_key, group_info(next, epoch)) then
+  event Joined(local, first, sender, old, next);
+  event JoinedAt(local, first, sender, next, epoch);
+  event JoinedDespiteTheft(local, first, sender, old, next);
+  event JoinedKnowing(local, gone, sender).
+
+(* `gone` is a device that this member knows was removed from its person. *)
+let Member(me: root, old: groupid, person: memberid, owner_key: rootpub) =
+  let owner = member_id(owner_key) in
+  in(net, (gone: memberid, sender_key: rootpub, next: groupid, offered: bitstring, request: bitstring));
+  let sender = member_id(sender_key) in
+  if checksign(offered, sender_key, in_group(old, offer(next))) then
+  if checksign(request, sender_key, join_request(next, sender)) then
+  if sender <> gone then
+  if sender = owner then
+    Follow(me, old, owner, person, sender_key, next, gone)
+  else
+    in(net, (first_key: rootpub, second_key: rootpub, by_linker: bitstring, by_device: bitstring, word: bitstring));
+    let first = member_id(first_key) in
+    let second = member_id(second_key) in
+    if checksign(by_linker, first_key, link_transcript(first, first, second)) then
+    if checksign(by_device, second_key, consent_transcript(first, first, second)) then
+    if sender = first || sender = second then
+    if checksign(word, sender_key, spoken_transcript(sender, devices(first, second))) then
+    if owner = first then
+      Follow(me, old, owner, person, sender_key, next, gone)
+    else
+      in(net, owner_word: bitstring);
+      if checksign(owner_word, owner_key, spoken_transcript(owner, devices(first, owner))) then
+      Follow(me, old, owner, person, sender_key, next, gone).
+
+(* The member's app is as old as the group until its user updates it. *)
+let Update(me: root, old: groupid) =
+  event Reads(member_id(pk(me)), old);
+  out(net, sign(me, in_group(old, reads_linked_devices))).
+
+let OldGroup(first: memberid, owner: root, other: root) =
+  new old: groupid;
+  new member: root;
+  out(net, (old, pk(member)));
+  event OwnedBy(old, first, member_id(pk(owner)));
+  (Upgrader(first, owner, old, pk(member)) | Upgrader(first, other, old, pk(member))
+ | Update(member, old) | (! Member(member, old, first, pk(owner)))).
+
+(* The user cancelled after this device agreed, so it says nothing more. *)
+let CancelledLink(device: root) =
+  in(net, stranger: memberid);
+  out(net, sign(device, consent_transcript(stranger, stranger, member_id(pk(device))))).
+
+let Steal(first: memberid, device: root) =
+  event Stolen(first, member_id(pk(device)));
+  out(net, device).
+
+let Owner =
+  new one: root;
+  new two: root;
+  out(net, (pk(one), pk(two)));
+  let first = member_id(pk(one)) in
+  let second = member_id(pk(two)) in
+  out(net, (sign(one, link_transcript(first, first, second)), sign(two, consent_transcript(first, first, second))));
+  out(net, (sign(one, spoken_transcript(first, devices(first, second))), sign(two, spoken_transcript(second, devices(first, second)))));
+  ((! OldGroup(first, one, two)) | (! OldGroup(first, two, one))
+ | (! CancelledLink(one)) | (! CancelledLink(two))
+ | Steal(first, one) | Steal(first, two)).
+
+(* A member goes only to a group that the owner's user agreed to. *)
+query me: memberid, first: memberid, by: memberid, old: groupid, next: groupid, stolen: memberid;
+  event(Joined(me, first, by, old, next)) ==>
+    event(UserAgreed(first, by, old, next)) || event(Stolen(first, stolen)).
+
+(* And to the one that this device made, not to one of the same name. *)
+query me: memberid, first: memberid, by: memberid, next: groupid, epoch: bitstring, stolen: memberid;
+  event(JoinedAt(me, first, by, next, epoch)) ==>
+    event(Founded(by, next, epoch)) || event(Stolen(first, stolen)).
+
+(* A member's app that cannot read the new kind of group is sent nothing about it. *)
+query by: memberid, me: memberid, old: groupid;
+  event(Offered(by, me, old)) ==> event(Reads(me, old)).
+
+(* Nobody is put into the new group without their answer. *)
+query by: memberid, me: memberid, old: groupid, next: groupid;
+  event(Added(by, me, old, next)) ==> event(Answered(me, by, next)).
+
+(* Whoever the owner's app left out learns nothing of the new group, also with every
+   key of the owner's lost devices. *)
+query by: memberid, me: memberid, next: groupid; event(Learned(by, me, next)).
+
+(* A member follows no device that it knows was removed. *)
+query me: memberid, gone: memberid; event(JoinedKnowing(me, gone, gone)).
+
+(* The gap: whoever has a device of the owner's upgrades the group for members who have
+   not heard that it was removed. *)
+query me: memberid, first: memberid, by: memberid, old: groupid, next: groupid;
+  event(JoinedDespiteTheft(me, first, by, old, next)) ==> event(UserAgreed(first, by, old, next)).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query me: memberid, first: memberid, by: memberid, old: groupid, next: groupid;
+  event(Joined(me, first, by, old, next)).
+query witness: memberid, first: memberid, owner: memberid, by: memberid, old: groupid, next: groupid;
+  event(Joined(witness, first, by, old, next)) && event(OwnedBy(old, first, owner)) ==> by = owner.
+query by: memberid, me: memberid, old: groupid, next: groupid; event(Added(by, me, old, next)).
+
+process
+  ! Owner

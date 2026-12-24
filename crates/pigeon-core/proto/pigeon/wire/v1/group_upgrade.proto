@@ -1,0 +1,131 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+import "pigeon/wire/v1/group_persons.proto";
+import "pigeon/wire/v1/linked_devices.proto";
+
+// Replaces a group of devices (policy version 4) with a new group of linked
+// people (version 6). See ADR 0024 and docs/design/linked-people-in-groups.md.
+
+// Sent in the old group, once every member showed that their client reads it
+// (GroupApplicationContent.reads_linked_devices).
+message GroupUpgradeNote {
+  oneof body {
+    GroupUpgradeOffer offer = 1;
+    GroupUpgradeAnswer answer = 2;
+    GroupUpgraded upgraded = 3;
+    GroupUpgradeCancelled cancelled = 4;
+  }
+}
+
+// From the owner's device, or from another device of the owner's person. Then it
+// proves that.
+message GroupUpgradeOffer {
+  // An encoded GroupJoinRequest for the new group.
+  bytes join_request = 1;
+  // Who answers, by member id.
+  repeated bytes asked_member_ids = 2;
+  // An encoded SignedLinkedDevices by the sender. Empty from an owner's device that
+  // is linked to no other.
+  bytes linked_devices = 3;
+  // An encoded DeviceWord by the owner's device. Empty if linked_devices names
+  // that one as the first.
+  bytes owner_word = 4;
+}
+
+message GroupUpgradeAnswer {
+  // An encoded GroupJoinMaterial for the new group.
+  bytes join_material = 1;
+}
+
+// The new group exists. Nobody writes to the old one any more.
+message GroupUpgraded {
+  bytes new_group_id = 1;
+  // An encoded GroupWelcomeLocator.
+  bytes notice = 2;
+  // Whom that Welcome adds, by member id.
+  repeated bytes member_ids = 3;
+}
+
+message GroupUpgradeCancelled {
+  bytes new_group_id = 1;
+}
+
+// What a device signed as SignedLinkedDevices, without the signatures of the
+// links. It shows that the device itself said it belongs to the person.
+message DeviceWord {
+  bytes said_by = 1;
+  bytes first_member_id = 2;
+  repeated GroupDeviceLink links = 3;
+  repeated RemovedDevice removed = 4;
+  // As in SignedLinkedDevices.
+  bytes signature = 5;
+}
+
+// In a checkpoint: what a member knows of the upgrade of a group of devices.
+message StoredGroupUpgrade {
+  bytes new_group_id = 1;
+  // The member id of the device that upgrades the group.
+  bytes upgraded_by = 2;
+  // The encoded GroupJoinRequest that this client answers, or empty once it is done.
+  bytes join_request = 3;
+  bool is_done = 4;
+  // This client was in the new group, so whoever may add members may add it again.
+  bool has_joined = 5;
+  // Who came along and has not been told where their Welcome is.
+  repeated bytes untold_member_ids = 6;
+  // The digest of the own linked devices in the last answer, empty for a device on
+  // its own. Unset before the first answer. When they change, the client answers
+  // again.
+  optional bytes answered_as = 7;
+  // Members whom the followed offer's statement says were removed. The first one to
+  // say so counts, so their own offers are ignored.
+  repeated bytes removed_ids = 8;
+}
+
+// In a checkpoint: an upgrade that this client makes.
+message PendingGroupUpgrade {
+  bytes group_id = 1;
+  bytes new_group_id = 2;
+  bytes coordination_id = 3;
+  bytes coordinator_public_key = 4;
+  repeated bytes asked_member_ids = 5;
+  // Encoded GroupJoinMaterials, one for each member who answered.
+  repeated bytes join_materials = 6;
+  // Tells the members once each of them can read it.
+  bool is_cancelled = 7;
+}
+
+// Replaces a group of devices, whose owner this user is. It happens once every
+// member's client reads the new version and has answered.
+message UpgradeGroup {
+  bytes group_id = 1;
+  bytes coordinator_public_key = 2;
+}
+
+message CancelGroupUpgrade {
+  bytes group_id = 1;
+}
+
+enum GroupUpgradeStep {
+  GROUP_UPGRADE_STEP_UNSPECIFIED = 0;
+  // It is a group of persons already.
+  GROUP_UPGRADE_STEP_NOT_NEEDED = 1;
+  // This device is not the owner's, or does not read linked devices.
+  GROUP_UPGRADE_STEP_NOT_ALLOWED = 2;
+  GROUP_UPGRADE_STEP_READY = 3;
+  GROUP_UPGRADE_STEP_STARTED = 4;
+  GROUP_UPGRADE_STEP_UPGRADED = 5;
+}
+
+message GroupUpgradeState {
+  GroupUpgradeStep step = 1;
+  // Whose client did not show yet that it reads linked devices or, once this
+  // client started the upgrade, who has not answered. Root keys.
+  repeated bytes waiting_identities = 2;
+  // The group that this one upgraded to, or the one that it replaces.
+  bytes other_group_id = 3;
+  // This client started the upgrade.
+  bool is_own = 4;
+}

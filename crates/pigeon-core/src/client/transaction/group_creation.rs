@@ -212,7 +212,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.finish_group_creation(command_id, draft, candidate, output)
     }
 
-    fn finish_group_creation(
+    pub(super) fn finish_group_creation(
         &self,
         command_id: &str,
         draft: proto::PendingGroupCreation,

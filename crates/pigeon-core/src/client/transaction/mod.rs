@@ -9,6 +9,7 @@ mod group_messaging;
 mod group_policy;
 mod group_readmission;
 mod group_recovery;
+mod group_upgrade;
 mod group_waiting;
 mod group_welcome;
 mod identity_check;

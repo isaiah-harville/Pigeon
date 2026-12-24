@@ -20,7 +20,7 @@ checks it, and the group's order settles two devices that remove each other.
 **A device signs its statement of all links and removals.** ADR 0023 left it unsigned, because a
 1:1 chat proves who sent it. In a group an admin passes it on, so it needs its own proof.
 
-**An old group is replaced and never changed.** The owner agrees to a move. The owner's app offers
+**An old group is replaced and never changed.** The owner agrees to upgrade it. The owner's app offers
 it inside the old group, each member's app answers with a KeyPackage, and only when all have does
 it make a new group with the same name and people. The old group closes and points to the new one.
 
@@ -33,9 +33,9 @@ it make a new group with the same name and people. The old group closes and poin
 - A plain member's new device still waits for some admin's app to be online, but for nobody's
   decision. The relay takes a group's capabilities only from an admin.
 - A contact or a group member can show others what a device said about its person's devices.
-- After a move, history stays in the old chat, and a group that was verified as a whole must be
+- After an upgrade, history stays in the old chat, and a group that was verified as a whole must be
   verified again.
-- If the owner's only device is lost, nobody can move the group. Its members make a new one.
+- If the owner's only device is lost, nobody can upgrade the group. Its members make a new one.
 - Released clients keep their version 4 groups. A new group with one of them is version 4 too.
 
 [Groups that know linked people](../design/linked-people-in-groups.md) has the rules, the

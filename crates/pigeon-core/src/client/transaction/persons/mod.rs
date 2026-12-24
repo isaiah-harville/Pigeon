@@ -18,7 +18,7 @@ pub use copies::ItemCopy;
 pub(super) use copies::is_copy_of;
 pub(super) use header::{CopyFor, ReceivedHeader, address};
 pub use linked::LinkNotesFrom;
-pub(super) use linked::own_links;
+pub(super) use linked::{own_device_words, own_links};
 pub(super) use lists::{Notices, blocked_person_of, report_conflict};
 pub(super) use stored::are_well_formed;
 use stored::{MAX_BLOCKED_PERSONS, decode, write, write_spoken};

@@ -157,6 +157,14 @@ removed-devices-links-stand-in-a-group	linked_groups	only-confirmed-devices-join
 group-lets-a-link-undo-a-removal	linked_groups	removed-device-never-comes-back-to-a-group	      if third <> removed then	      if true then
 group-forgets-whose-a-removed-device-was	linked_groups	removed-device-is-nobody-elses-either	      if moved <> removed then	      if true then
 removed-device-still-speaks-in-a-group	linked_groups	group-follows-no-word-of-a-removed-device	      if last = from || last = third then	      if last = from || last = third || last = removed then
+upgrader-needs-no-word-of-the-owners-device	group_upgrade	members-upgrade-only-when-the-owners-user-agreed,members-join-the-group-that-the-upgrader-made	      if checksign(owner_word, owner_key, spoken_transcript(owner, devices(first, owner))) then	      if true then
+a-cancelled-links-consent-proves-the-upgrader	group_upgrade	members-upgrade-only-when-the-owners-user-agreed,members-join-the-group-that-the-upgrader-made	      if checksign(owner_word, owner_key, spoken_transcript(owner, devices(first, owner))) then	      if checksign(owner_word, owner_key, consent_transcript(first, first, owner)) then
+no-link-check-for-the-upgrader	group_upgrade	members-upgrade-only-when-the-owners-user-agreed,members-join-the-group-that-the-upgrader-made	    if checksign(by_linker, first_key, link_transcript(first, first, second)) then	    if true then
+anyone-upgrades-a-group	group_upgrade	members-upgrade-only-when-the-owners-user-agreed,members-join-the-group-that-the-upgrader-made	  if sender = owner then	  if true then
+new-group-by-someone-else	group_upgrade	members-join-the-group-that-the-upgrader-made	  if checksign(founded, sender_key, group_info(next, epoch)) then	  if true then
+offer-before-the-app-can-read-it	group_upgrade	no-offer-to-an-app-that-cannot-read-it	  if checksign(seen, member, in_group(old, reads_linked_devices)) then	  if true then
+answer-not-checked	group_upgrade	nobody-is-added-without-an-answer,a-device-left-out-learns-nothing-of-the-new-group	  if checksign(material, member, join_material(next, local, init)) then	  if true then
+removed-device-upgrades-a-group	group_upgrade	nobody-follows-a-device-known-as-removed	  if sender <> gone then	  if true then
 link-without-the-typed-code	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	    get shown(=p, on, =expected) in	
 link-nonce-not-committed-to	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	if commitment(names, nonce) = committed then	if true then
 link-code-names-no-device	device_linking	new-device-agrees-only-to-its-own-person,new-device-agrees-to-that-person-id	(linker, new_device, person_id).	(true, true, true).

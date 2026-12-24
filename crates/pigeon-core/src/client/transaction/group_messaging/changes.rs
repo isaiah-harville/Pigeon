@@ -9,7 +9,7 @@
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    decode_message_id, encode_message_id, find_open_group, open_mls, save_mls,
+    decode_message_id, encode_message_id, find_open_group, find_stored_group, open_mls, save_mls,
 };
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -97,11 +97,39 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<GroupCiphertext, Error> {
         let stored = find_open_group(candidate, group_id)?;
+        self.queue_in_group(command_id, stored, application, delivery, candidate, output)
+    }
+
+    /// Queues a quiet message in a group, also after it upgraded.
+    pub(in crate::client::transaction) fn queue_in_closed_group(
+        &self,
+        command_id: &str,
+        group_id: &[u8],
+        application: GroupApplication,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        let stored = find_stored_group(candidate, group_id)?;
+        let quiet = proto::OutboundDelivery::Quiet;
+        self.queue_in_group(command_id, stored, application, quiet, candidate, output)?;
+        Ok(())
+    }
+
+    fn queue_in_group(
+        &self,
+        command_id: &str,
+        stored: proto::StoredGroup,
+        application: GroupApplication,
+        delivery: proto::OutboundDelivery,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<GroupCiphertext, Error> {
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
+        let reads = self.reads_linked_groups(candidate)?;
         let ciphertext =
-            engine.encrypt_application(&self.identity, &mut mls_storage, application)?;
+            engine.encrypt_application(&self.identity, &mut mls_storage, application, reads)?;
         save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
@@ -213,6 +241,7 @@ fn change_event(
         | GroupApplication::Acknowledgement { .. }
         | GroupApplication::RecoveryControl { .. }
         | GroupApplication::DeviceRequest(_)
-        | GroupApplication::DeviceWelcome(_) => None,
+        | GroupApplication::DeviceWelcome(_)
+        | GroupApplication::Upgrade(_) => None,
     }
 }

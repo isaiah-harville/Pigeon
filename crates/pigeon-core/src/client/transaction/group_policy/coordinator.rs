@@ -8,10 +8,10 @@ use super::membership::{
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    find_open_group, find_stored_group, open_mls, save_mls,
+    carry_over, find_open_group, find_stored_group, open_mls, save_mls,
 };
 use crate::client::transaction::group_devices::{
-    follow_move, plan_introduction, requesters_of, settle_group_devices, still_members,
+    follow_move, plan_introduction, requesters_of, settle_group_devices,
 };
 use crate::client::transaction::group_invitation::{
     hold_pending_invitees, settle_in_flight_invitees,
@@ -204,6 +204,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     None,
                     inbound.payload.clone(),
                 ),
+                self.reads_linked_groups(candidate)?,
             )?)
         } else {
             None
@@ -244,8 +245,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         save_mls(candidate, &mls_storage)?;
         let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
-        updated.former_mailboxes = stored.former_mailboxes.clone();
-        updated.shown_member_ids = still_members(&stored.shown_member_ids, engine.policy());
+        carry_over(&stored, engine.policy(), &mut updated);
         if recovery.is_none() && engine.policy().coordination_id() != prior.coordination_id() {
             follow_move(
                 &stored,
