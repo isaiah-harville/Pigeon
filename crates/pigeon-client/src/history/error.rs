@@ -47,6 +47,84 @@ impl std::fmt::Display for HistoryStoreError {
 
 impl std::error::Error for HistoryStoreError {}
 
+/// What is wrong with a recovery key someone typed, or with the backup it is
+/// for. Nothing was changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryError {
+    WrongLength {
+        characters: usize,
+    },
+    /// A recovery key never has this character. Groups count from one.
+    WrongCharacter {
+        character: char,
+        group: usize,
+    },
+    /// The check characters do not fit the rest.
+    Mistyped,
+    NothingToConfirm,
+    /// It is a recovery key, but not the one that was just shown.
+    NotTheNewKey,
+    NoBackup,
+    /// This device backs up under another recovery key. Turn that backup off
+    /// first.
+    OtherKeyInUse,
+    /// The store holds a backup that another recovery key opens.
+    WrongKey,
+    /// A newer recovery key took the place of this one.
+    Replaced {
+        at_ms: i64,
+    },
+    TurnedOff {
+        at_ms: i64,
+    },
+    /// The store has a backup for this key that does not open. Someone changed
+    /// it.
+    Damaged,
+}
+
+impl std::fmt::Display for RecoveryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WrongLength { characters } => write!(
+                f,
+                "a recovery key has 56 characters, and this has {characters}; compare it with \
+                 what you wrote down"
+            ),
+            Self::WrongCharacter { character, group } => write!(
+                f,
+                "a recovery key never has \"{character}\"; check group {group}"
+            ),
+            Self::Mistyped => f.write_str(
+                "a character of the recovery key is wrong; compare it with what you wrote down",
+            ),
+            Self::NothingToConfirm => {
+                f.write_str("no new recovery key was shown; create one first")
+            }
+            Self::NotTheNewKey => {
+                f.write_str("that is not the recovery key that was just shown; type the new one")
+            }
+            Self::OtherKeyInUse => f.write_str(
+                "this device backs up under another recovery key; turn that backup off and sync first",
+            ),
+            Self::NoBackup => f.write_str("the history store holds no backup"),
+            Self::WrongKey => {
+                f.write_str("that recovery key does not open this backup; try another one")
+            }
+            Self::Replaced { .. } => {
+                f.write_str("that recovery key was replaced; use the newer one")
+            }
+            Self::TurnedOff { .. } => {
+                f.write_str("the backup for that recovery key was turned off and deleted")
+            }
+            Self::Damaged => {
+                f.write_str("the backup for that recovery key is damaged and does not open")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RecoveryError {}
+
 #[derive(Debug)]
 pub enum HistoryError {
     /// The database on this device failed.
@@ -68,6 +146,7 @@ pub enum HistoryError {
     NotHeld,
     /// The attachment's bytes are not in the history of any device.
     MediaMissing,
+    Recovery(RecoveryError),
     Io(std::io::Error),
 }
 
@@ -90,6 +169,7 @@ impl std::fmt::Display for HistoryError {
             Self::MediaMissing => {
                 f.write_str("history holds no copy of this attachment; fetch it from its relay")
             }
+            Self::Recovery(error) => write!(f, "{error}"),
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -100,6 +180,12 @@ impl std::error::Error for HistoryError {}
 impl From<HistoryStoreError> for HistoryError {
     fn from(error: HistoryStoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<RecoveryError> for HistoryError {
+    fn from(error: RecoveryError) -> Self {
+        Self::Recovery(error)
     }
 }
 

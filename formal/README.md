@@ -25,6 +25,7 @@ of those steps:
   `sealed_history_names.pv`).
 - Giving old messages to a new device that the person approved
   (`device_approval.pv`).
+- A backup of message history that a recovery key opens (`recovery_backup.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -1058,7 +1059,7 @@ Code: `crates/pigeon-client/src/history/key.rs` (`EntryKeys::derive`, `mac`,
 `encrypt`, `decrypt`), `crates/pigeon-client/src/history/seal.rs`
 (`EntryKeys::name`, `seal`, `open`, `associated_data`),
 `crates/pigeon-client/src/history/fact.rs` (`MessageRef::fact_id`,
-`HistoryFact::id`, `may_change`), `crates/pigeon-client/src/history/sync.rs`
+`HistoryFact::id`, `may_change`), `crates/pigeon-client/src/history/intake.rs`
 (`import_one`), `crates/pigeon-client/src/history/merge.rs` (`apply_new`), and
 `crates/pigeon-client/src/client/history.rs` and `observed.rs` (`observe`,
 `direct`, `record`).
@@ -1153,6 +1154,52 @@ Code: `crates/pigeon-client/src/client/approval/` (`code.rs` `commitment`, `code
 - What is left out: ephemeral chats, deleted messages, and the history key. The Rust
   tests cover these.
 - The person id, which the code also names.
+
+### Recovery key (`recovery_backup.pv`)
+
+A person's devices seal their history keys to a recovery key that the person wrote down
+([design](../docs/design/multi-device-history.md#recovery-key)). The attacker is the
+store, the app's account server, and the network. It knows the public half. Some people
+removed a device, and the attacker has its history key and the MAC key. Others replaced a
+recovery key that the attacker has.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `backup-store-learns-no-text` | The store never learns a text from the backup it holds. | Whoever runs the storage reads a user's messages. |
+| `removed-device-reads-nothing-in-a-later-backup` | A removed device never learns a text written under the key that the others made when it left. | A lost phone reads on through the backup. |
+| `text-after-a-restore-stays-secret` | Nobody else learns what a restored device writes, whatever backup it was given. | A planted history key opens a user's next messages. |
+| `replaced-recovery-key-opens-nothing-sealed-later` | Someone with a replaced recovery key learns no text that a device seals after it made the replacement or heard of it. | A stolen note keeps opening the backup. |
+| `device-that-has-not-heard-seals-to-the-old-key` (known gap) | Expected to fail. It is the property above for a device that has not heard of the replacement. | See the findings below. |
+| `restored-key-is-one-an-own-device-sealed` | A history key that a restore takes was sealed by one of the person's devices to that recovery key. | A store swaps in a backup of its own. |
+| `removed-device-plants-no-key` (known gap) | Expected to fail. It is the property above when a removed device has the MAC key. | See the findings below. |
+| `only-an-own-device-closes-a-recovery-key` | A device believes that a recovery key was closed only if one of the person's devices said so. | A store ends the backup unseen. |
+
+Code: `crates/pigeon-client/src/history/recovery/key.rs` (`RecoveryKey::keypair`,
+`setup`), `recovery/setup.rs` (`Setup::seal_copy`, `seal_notice`, `read`, `notice`,
+`open`), `recovery/state.rs` (`Merge::settle_recovery`, `confirm_recovery_key`),
+`recovery/steps.rs` (`keep_recovery_copy`, `close_recovery_keys`, `make_wanted_key`,
+`restore_backup`), and `crates/pigeon-core/src/identity/backup.rs` (`BackupKeypair`,
+`seal_to_backup`).
+
+#### Findings
+
+1. **A device that has not heard of a replacement seals to the old key.** ProVerif finds
+   the attack on `device-that-has-not-heard-seals-to-the-old-key`. A device learns of a
+   replacement at its next sync, and a store can hide the notice.
+2. **A removed device can plant a key.** ProVerif finds the attack on
+   `removed-device-plants-no-key`. It knows the MAC key, so with write access to the store
+   it can add a copy, and false messages under the key inside. A holder of a history key
+   can do the same to sealed history. A restored device reads those messages, and writes
+   its own under a key that it made.
+
+#### Not covered
+
+- Rollback and withholding. The date a user sees comes from the copies. The model has no
+  property that they are current.
+- What a replaced key still opens: everything that was sealed before.
+- The check characters, the order of steps in a sync, and crashes.
+  `history/tests/recovery*.rs` cover them, with random schedules of several devices.
+- Entries, deletions, and imports, which `sealed_history.pv` describes.
 
 ## Each property can fail
 
@@ -1267,6 +1314,14 @@ nothing, so CI runs these on every change too.
 | `approval-not-asked-for` | `next_upload` sends without an approval | old messages go only to the approved device, old messages stay secret |
 | `approval-counts-for-any-device` | `approve_history` approves the account and not one device | old messages go only to the approved device, old messages stay secret |
 | `bundle-from-any-chat` | `hear_bundle` takes a bundle from any sender | new device takes what its older device gave |
+| `recovery-copy-tag-not-checked` | `Setup::read` and `notice` skip the MAC | restored key is one an own device sealed, only an own device closes a recovery key |
+| `recovery-mac-key-from-the-public-id` | `RecoveryKey::setup` derives the MAC key from what the store sees | restored key is one an own device sealed, only an own device closes a recovery key |
+| `recovery-seed-from-the-public-id` | `RecoveryKey::keypair` derives the seed from what the store sees | backup store learns no text, removed device reads nothing in a later backup, text after a restore stays secret, replaced recovery key opens nothing sealed later |
+| `restored-device-writes-with-a-restored-key` | `restore_backup` makes no new key, or one older than a restored key | text after a restore stays secret |
+| `replacement-seals-to-the-old-recovery-key` | `keep_recovery_copy` goes on with the old public half | replaced recovery key opens nothing sealed later |
+| `replacement-keeps-the-history-key` | `confirm_recovery_key` asks for no new key | replaced recovery key opens nothing sealed later |
+| `device-that-heard-keeps-the-history-key` | `settle_recovery` asks for no new key when it closes a recovery key | replaced recovery key opens nothing sealed later |
+| `backup-history-key-not-rotated` | the others keep the history key when a device leaves | removed device reads nothing in a later backup |
 
 
 ## Findings

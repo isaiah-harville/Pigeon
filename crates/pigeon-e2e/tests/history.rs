@@ -4,92 +4,14 @@
 //! History the client keeps, fed by a real relay, and read back by the
 //! person's next phone from sealed entries alone (ADR 0018).
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use pigeon_client::client::{fetch_history_attachment, sync_history};
-use pigeon_client::history::{
-    Changes, EntryName, HistoryBody, HistoryKey, HistoryKeyId, HistoryKeys, HistoryMessage,
-    HistoryOption, HistoryOrigin, HistoryStore, HistoryStoreError, MediaId, SealedEntry,
-};
+use pigeon_client::history::{HistoryOption, HistoryOrigin};
 use pigeon_e2e::attachment::{content, fetch, file, receive, send};
+use pigeon_e2e::cloud::{Cloud, shown, text};
 use pigeon_e2e::scenario::{is_message, pair, wait_until_delivered};
 use pigeon_e2e::{Peer, World};
-
-/// What outlives a phone: the person's synced keys and sealed entries.
-#[derive(Default)]
-struct Cloud {
-    keys: Mutex<Vec<HistoryKey>>,
-    entries: Mutex<BTreeMap<EntryName, SealedEntry>>,
-    media: Mutex<BTreeMap<MediaId, Vec<u8>>>,
-}
-
-impl HistoryKeys for Cloud {
-    fn all(&self) -> Result<Vec<HistoryKey>, HistoryStoreError> {
-        Ok(self.keys.lock().unwrap().clone())
-    }
-
-    fn add(&self, key: &HistoryKey) -> Result<(), HistoryStoreError> {
-        self.keys.lock().unwrap().push(key.clone());
-        Ok(())
-    }
-
-    fn remove(&self, id: HistoryKeyId) -> Result<(), HistoryStoreError> {
-        self.keys.lock().unwrap().retain(|key| key.id() != id);
-        Ok(())
-    }
-}
-
-impl HistoryStore for Cloud {
-    fn owner(&self) -> Result<Vec<u8>, HistoryStoreError> {
-        Ok(b"Bob".to_vec())
-    }
-
-    fn restore(&self) -> Result<(), HistoryStoreError> {
-        Ok(())
-    }
-
-    fn put(&self, entries: &[SealedEntry]) -> Result<(), HistoryStoreError> {
-        let mut held = self.entries.lock().unwrap();
-        held.extend(entries.iter().map(|entry| (entry.name, entry.clone())));
-        Ok(())
-    }
-
-    fn remove(&self, names: &[EntryName]) -> Result<(), HistoryStoreError> {
-        let mut held = self.entries.lock().unwrap();
-        held.retain(|name, _| !names.contains(name));
-        Ok(())
-    }
-
-    /// Everything each time, which a store may do.
-    fn changes(&self, _: Option<&[u8]>) -> Result<Changes, HistoryStoreError> {
-        Ok(Changes {
-            entries: self.entries.lock().unwrap().values().cloned().collect(),
-            ..Changes::default()
-        })
-    }
-
-    fn put_media(&self, id: &MediaId, sealed: &[u8]) -> Result<(), HistoryStoreError> {
-        self.media.lock().unwrap().insert(*id, sealed.to_vec());
-        Ok(())
-    }
-
-    fn media(&self, id: &MediaId) -> Result<Option<Vec<u8>>, HistoryStoreError> {
-        Ok(self.media.lock().unwrap().get(id).cloned())
-    }
-
-    fn remove_media(&self, ids: &[MediaId]) -> Result<(), HistoryStoreError> {
-        let mut held = self.media.lock().unwrap();
-        held.retain(|id, _| !ids.contains(id));
-        Ok(())
-    }
-
-    fn clear(&self) -> Result<(), HistoryStoreError> {
-        self.entries.lock().unwrap().clear();
-        self.media.lock().unwrap().clear();
-        Ok(())
-    }
-}
 
 fn keep_history(peer: &Peer, cloud: &Arc<Cloud>) {
     peer.client()
@@ -98,22 +20,6 @@ fn keep_history(peer: &Peer, cloud: &Arc<Cloud>) {
             store: cloud.clone(),
         })
         .expect("open history");
-}
-
-fn shown(peer: &Peer) -> Vec<HistoryMessage> {
-    let client = peer.client();
-    let history = client.history().expect("history is on");
-    let chats = history.conversations().expect("list the chats");
-    assert_eq!(chats.len(), 1, "one chat with Alice");
-    history.messages(&chats[0], None, 50).expect("read history")
-}
-
-fn text(message: &HistoryMessage) -> &str {
-    match &message.body {
-        HistoryBody::Text { text, .. } => text,
-        HistoryBody::Deleted => "(deleted)",
-        _ => "(notice)",
-    }
 }
 
 #[test]

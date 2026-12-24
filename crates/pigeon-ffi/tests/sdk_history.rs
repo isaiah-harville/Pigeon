@@ -3,166 +3,19 @@
 
 //! History across the SDK seam, with stores in memory.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use pigeon_core::{AttachmentPointer, AttachmentSealer, wire_proto as proto};
 use pigeon_ffi::sdk::history::{
-    HistoryBody, HistoryChanges, HistoryConversation, HistoryEntry, HistoryKeyStore, HistoryOption,
-    HistoryOrigin, HistoryPerson, HistoryStoreAnswer, HistoryStoreCall, HistoryStoreError,
-    HistoryStoreHandler, HistoryStoreRequest, HistorySyncState,
+    HistoryOption, HistoryOrigin, HistoryStoreAnswer, HistoryStoreError, HistorySyncState,
 };
-use pigeon_ffi::sdk::{Attachment, MessagingClient, MessagingConfig, MessagingError};
+use pigeon_ffi::sdk::{Attachment, MessagingClient, MessagingError};
 use prost::Message;
-use tempfile::TempDir;
-use tokio::sync::Notify;
 
-#[derive(Default)]
-struct Keys(Mutex<BTreeMap<Vec<u8>, Vec<u8>>>);
-
-impl HistoryKeyStore for Keys {
-    fn all_keys(&self) -> Result<Vec<Vec<u8>>, HistoryStoreError> {
-        Ok(self.0.lock().unwrap().values().cloned().collect())
-    }
-
-    fn add_key(&self, id: Vec<u8>, key: Vec<u8>) -> Result<(), HistoryStoreError> {
-        self.0.lock().unwrap().insert(id, key);
-        Ok(())
-    }
-
-    fn remove_key(&self, id: Vec<u8>) -> Result<(), HistoryStoreError> {
-        self.0.lock().unwrap().remove(&id);
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Cloud {
-    owner: Mutex<Vec<u8>>,
-    entries: Mutex<Vec<HistoryEntry>>,
-    media: Mutex<BTreeMap<Vec<u8>, Vec<u8>>>,
-    failure: Mutex<Option<HistoryStoreError>>,
-    stalls: AtomicBool,
-    stalled: Mutex<Vec<Arc<HistoryStoreRequest>>>,
-    reached: Notify,
-}
-
-impl HistoryStoreHandler for Cloud {
-    fn begin(&self, request: Arc<HistoryStoreRequest>) {
-        if self.stalls.load(Ordering::SeqCst) {
-            self.stalled.lock().unwrap().push(request);
-            self.reached.notify_one();
-            return;
-        }
-        match self.serve(request.call()) {
-            Ok(answer) => request.answer(answer),
-            Err(error) => request.fail(error),
-        }
-    }
-}
-
-impl Cloud {
-    fn serve(&self, call: HistoryStoreCall) -> Result<HistoryStoreAnswer, HistoryStoreError> {
-        use HistoryStoreCall as Call;
-        let mut entries = self.entries.lock().unwrap();
-        let mut failure = self.failure.lock().unwrap();
-        match call {
-            Call::Owner => {
-                let owner = self.owner.lock().unwrap().clone();
-                return Ok(HistoryStoreAnswer::Owner { owner });
-            }
-            Call::Restore => *failure = None,
-            _ => failure.clone().map_or(Ok(()), Err)?,
-        }
-        match call {
-            Call::Put { entries: new } => entries.extend(new),
-            Call::Remove { names } => entries.retain(|entry| !names.contains(&entry.name)),
-            Call::Changes { .. } => {
-                let changes = HistoryChanges {
-                    entries: entries.clone(),
-                    cursor: vec![1],
-                    more: false,
-                };
-                return Ok(HistoryStoreAnswer::Changes { changes });
-            }
-            Call::PutMedia { id, sealed } => {
-                self.media.lock().unwrap().insert(id, sealed);
-            }
-            Call::Media { id } => {
-                let sealed = self.media.lock().unwrap().get(&id).cloned();
-                return Ok(HistoryStoreAnswer::Media { sealed });
-            }
-            Call::Clear => entries.clear(),
-            Call::Owner | Call::Restore | Call::RemoveMedia { .. } => {}
-        }
-        Ok(HistoryStoreAnswer::Done)
-    }
-}
-
-struct World {
-    home: TempDir,
-    keys: Arc<Keys>,
-    cloud: Arc<Cloud>,
-}
-
-impl World {
-    fn new() -> Self {
-        Self {
-            home: tempfile::tempdir().unwrap(),
-            keys: Arc::default(),
-            cloud: Arc::default(),
-        }
-    }
-
-    fn config(&self, name: &str) -> MessagingConfig {
-        MessagingConfig {
-            storage_dir: self.home.path().join(name).to_string_lossy().into_owned(),
-            passphrase: "a passphrase".into(),
-            relay_ca_file: None,
-        }
-    }
-
-    fn device(&self, name: &str, keys: &Arc<Keys>) -> Arc<MessagingClient> {
-        let relays = vec!["wss://relay.invalid/ws".into()];
-        let client = MessagingClient::create(self.config(name), name.into(), relays).unwrap();
-        client
-            .use_shared_history(keys.clone(), self.cloud.clone())
-            .unwrap();
-        client
-    }
-
-    fn phone(&self) -> Arc<MessagingClient> {
-        self.device("phone", &self.keys)
-    }
-
-    /// Someone for the phone to write to.
-    fn bob(&self, phone: &MessagingClient) -> String {
-        let bob = self.device("Bob", &Arc::default());
-        let card = bob.card_qr_payload().unwrap();
-        phone.add_contact(card, true).unwrap().member_id
-    }
-}
-
-fn chat(member_id: &str) -> HistoryConversation {
-    HistoryConversation::Direct {
-        person: HistoryPerson::Device {
-            member_id: member_id.into(),
-        },
-    }
-}
-
-fn lines(client: &MessagingClient, member_id: &str) -> Vec<String> {
-    let messages = client.history_messages(chat(member_id), None, 50).unwrap();
-    messages
-        .into_iter()
-        .map(|message| match message.body {
-            HistoryBody::Text { text, .. } => text,
-            _ => panic!("not a text"),
-        })
-        .collect()
-}
+mod history_world;
+use history_world::*;
 
 #[tokio::test]
 async fn a_second_device_reads_searches_and_deletes_what_the_first_one_sent() {

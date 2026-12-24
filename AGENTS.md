@@ -213,11 +213,11 @@ that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, asking for and approving old messages on a new device in `approval/` (the code, the notes that agree on it, and the bundles), the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, a user's recovery key in `history/recovery.rs`, asking for and approving old messages on a new device in `approval/` (the code, the notes that agree on it, and the bundles), the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
-search in `view.rs`, chats that are one person's in `people.rs`, the exchange with a store in `sync.rs`, what one device gives another in `handover.rs`, and what a new device believes of it in `takeover.rs` and `told.rs`), `event.rs` (the events a host
+search in `view.rs`, chats that are one person's in `people.rs`, the exchange with a store in `sync.rs` and `intake.rs`, what one device gives another in `handover.rs`, what a new device believes of it in `takeover.rs` and `told.rs`, and the backup that a recovery key opens in `recovery/`), `event.rs` (the events a host
 receives, with those about people in `event/person.rs`), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `tasks.rs` (background tasks that stop
 together), `relay/` (the relay hub and typed mailbox
@@ -241,7 +241,7 @@ directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
 (groups through the client's groups API, and a large group's owner and
-members), `person.rs` (people with several devices, and a host's directory), `people.rs` (such people in one group), `released.rs` (a peer in `released/`, a workspace of its own that runs the client of Pigeon 2.6.1), `wake.rs` (a loopback stand-in for APNs, and a drain as the
+members), `person.rs` (people with several devices, and a host's directory), `people.rs` (such people in one group), `cloud.rs` (a person's history store and keys, which outlive their phones), `released.rs` (a peer in `released/`, a workspace of its own that runs the client of Pigeon 2.6.1), `wake.rs` (a loopback stand-in for APNs, and a drain as the
 notification service extension runs it). Scenarios live in
 `crates/pigeon-e2e/tests/`.
 
@@ -251,13 +251,13 @@ notification service extension runs it). Scenarios live in
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
 coordinator receipts, and recovery, the identity move, attachments,
-message changes and receipts, sealed sender, device lists, groups of persons, sealed history, and approving a device for old messages, with `properties.tsv` (expected results) and `mutants.tsv`
+message changes and receipts, sealed sender, device lists, groups of persons, sealed history, approving a device for old messages, and the backup that a recovery key opens, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
 Tests live in `crates/pigeon-core/tests/`, `crates/pigeon-mesh/src/` and `crates/pigeon-client/src/`
 (per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs` and
-`tests/sdk_persons.rs` need `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
+`tests/sdk_persons.rs` need `--features sdk`, and `tests/sdk_history.rs` and `tests/sdk_recovery.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
 `sdks/swift/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
 test runs under `scripts/e2e.sh --python`),
@@ -269,8 +269,9 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 - Never log private keys, message keys, root keys, chain keys, plaintext message
   bodies, safety-number seeds, or raw Keychain values.
 - Long-term private identity material must stay in the Keychain and must not sync
-  through iCloud or backups. A history key, which only opens sealed history, is the
-  only synchronizable item, and only `CloudHistoryKeys.swift` makes one
+  through iCloud or backups. A history key, which only opens sealed history, and
+  what seals it to the user's recovery key (a public key and a MAC key) are the
+  only synchronizable items, and only `CloudHistoryKeys.swift` makes them
   (`only-history-keys-sync` in `xfmt.toml`).
 - Prefer CryptoKit or audited platform APIs. Do not implement cryptographic math.
 - Every asymmetric primitive Pigeon controls is post-quantum only: ML-KEM-768
@@ -422,7 +423,7 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a group that holds every device of two people and a file they all fetch, a group whose devices are added, removed, and rejected, an admin who loses one phone and acts from the other, a group whose only admin replaces their only phone, also through crashes, a relay restart, and members who act at once, a group held at a change by an unknown directory key that goes on once the key is pinned, a group with a peer on the client of Pigeon 2.6.1 and a group of persons that refuses it, a new device that gets old messages once the user approves it, though both restart midway, a ghost and devices that were declined or never answered that get only new ones, a suspended peer woken by a push whose mailbox drains into a spool and
+order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a group that holds every device of two people and a file they all fetch, a group whose devices are added, removed, and rejected, an admin who loses one phone and acts from the other, a group whose only admin replaces their only phone, also through crashes, a relay restart, and members who act at once, a group held at a change by an unknown directory key that goes on once the key is pinned, a group with a peer on the client of Pigeon 2.6.1 and a group of persons that refuses it, a new device that gets old messages once the user approves it, though both restart midway, a ghost and devices that were declined or never answered that get only new ones, a person who lost every device and gets old messages with their recovery key, which stops working once it is replaced, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 Its relays ask for little admission work before they register a group, except
 in `tests/admission.rs`, which runs one at the relay's default.
@@ -432,7 +433,7 @@ tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link,
 a stopped client receives through the spool exactly once, and a person with two devices
 chats 1:1 and in a group while a device is added and one is dropped. A new device
-gets old messages once it is approved.
+gets old messages once it is approved, or with the user's recovery key.
 `scripts/e2e.sh --python` builds the Python wheel (or takes
 `$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart and the same scenarios of several devices included, against
 that relay.

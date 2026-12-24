@@ -133,7 +133,7 @@ fn sync_while(phone: Device, meanwhile: impl FnOnce(&mut Device) + Send + 'stati
     for _ in 0..3 {
         Syncer {
             lent: &mut lent,
-            keys: &keys,
+            keys: KeyRing::Shared(&keys),
             store: &store,
         }
         .sync(now)

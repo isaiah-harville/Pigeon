@@ -40,9 +40,11 @@ Xcode writes these entitlements:
 development build first saves them. App Store builds use the production
 environment, where
 [they must be deployed first](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).
-Sync a message and an attachment in development. Then choose **Deploy Schema
-Changes** in the CloudKit Console and check that `PigeonHistoryEntry` and
-`PigeonHistoryMedia` are both listed. No index is needed.
+Sync a message, an attachment, and a [recovery key](#add-a-recovery-key) in
+development. Then choose **Deploy Schema Changes** in the CloudKit Console and check that
+`PigeonHistoryEntry`, `PigeonHistoryMedia`, and `PigeonHistoryRecovery` are all listed. No
+index is needed. An app that has shipped without the third must deploy again before it
+offers a recovery key.
 
 ## Turn it on
 
@@ -117,6 +119,13 @@ An account can change while your app runs, so sync then too:
 --8<-- "sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift:account"
 ```
 
+## Add a recovery key
+
+iCloud Keychain can be lost too, and it needs an Apple device.
+[A recovery key](history.md#give-the-user-a-recovery-key) opens the same history without
+it. `CloudHistoryStore` already keeps what that needs, in a second record zone, so there is
+nothing more to set up. The user still needs the Apple Account that holds the data.
+
 ## What Apple can see
 
 | Apple sees | Apple does not see |
@@ -126,6 +135,7 @@ An account can change while your app runs, so sync then too:
 | When each was saved, replaced, or deleted | Whether an entry is a message, an edit, or a deletion |
 | Which key id each entry has | The key |
 | How many pieces of attachments there are, and their sizes | File names and types |
+| That the user has a recovery key, and when each device last backed up under it | The recovery key |
 
 This holds with or without
 [Advanced Data Protection](https://support.apple.com/en-us/102651). iCloud Keychain is
@@ -164,4 +174,6 @@ Use two devices with one Apple Account, iCloud Keychain on, and a development bu
     have one.
 12. In the CloudKit Console, open some records. You find no readable text. Turn on
     Advanced Data Protection and repeat step 1.
-13. Repeat step 1 with a TestFlight build after you deploy the schema.
+13. Make a recovery key on A. Turn off iCloud Keychain on B, install the app again, and
+    restore with the key. The old messages appear.
+14. Repeat step 1 with a TestFlight build after you deploy the schema.

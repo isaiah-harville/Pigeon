@@ -16,6 +16,7 @@ from pigeon import (
     EventBody,
     GroupDeviceChange,
     HistoryOption,
+    HistoryStoreHandler,
     MessagingClient,
     MessagingError,
     OwnAction,
@@ -99,10 +100,12 @@ class Device:
         relay_ca: str,
         server: AccountServer,
         keeps_history: bool = False,
+        backup: HistoryStoreHandler | None = None,
     ) -> None:
         self.account = account
         self.server = server
         self.keeps_history = keeps_history
+        self.backup = backup
         passphrase = secrets.token_urlsafe(32)
         self.open = lambda: open_messaging(home / name, passphrase, name, [relay], relay_ca)
         self.store = MemoryStore()
@@ -113,6 +116,8 @@ class Device:
         public_key = self.server.key.public_key().public_bytes_raw()
         if self.keeps_history:
             client.use_history(HistoryOption.THIS_DEVICE)
+        if self.backup is not None:
+            client.use_backed_up_history(self.backup)
         # --8<-- [start:pin]
         client.pin_directory(PinnedDirectory(name="Example Accounts", keys=[public_key]))
         client.start()

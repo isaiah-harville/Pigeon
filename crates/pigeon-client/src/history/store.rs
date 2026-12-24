@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use super::HistoryStoreError;
 use super::key::{HistoryKey, HistoryKeyId};
+use super::recovery::{RecoveryCopy, RecoverySetup};
 use super::seal::{EntryName, SealedEntry};
 
 /// Whether the client keeps message history, and where.
@@ -25,6 +26,10 @@ pub enum HistoryOption {
         keys: Arc<dyn HistoryKeys>,
         store: Arc<dyn HistoryStore>,
     },
+    /// On this device, and sealed in `store` as a backup that only a recovery
+    /// key opens, for an app whose devices share no keys. Nothing is sent
+    /// before [`Client::confirm_recovery_key`](crate::client::Client::confirm_recovery_key).
+    Backup { store: Arc<dyn HistoryStore> },
 }
 
 /// Where the person's devices keep their history keys. Keys are added and
@@ -35,6 +40,11 @@ pub trait HistoryKeys: Send + Sync {
     fn add(&self, key: &HistoryKey) -> Result<(), HistoryStoreError>;
     /// Removing a key that is not there does nothing.
     fn remove(&self, id: HistoryKeyId) -> Result<(), HistoryStoreError>;
+    /// The recovery keys that are in use. Like history keys, setups are added
+    /// and removed, never changed.
+    fn recovery(&self) -> Result<Vec<RecoverySetup>, HistoryStoreError>;
+    fn add_recovery(&self, setup: &RecoverySetup) -> Result<(), HistoryStoreError>;
+    fn remove_recovery(&self, id: [u8; 16]) -> Result<(), HistoryStoreError>;
 }
 
 /// Names one sealed attachment chunk, by [`pigeon_core::blob_locator`].
@@ -63,8 +73,30 @@ pub trait HistoryStore: Send + Sync {
     fn put_media(&self, id: &MediaId, sealed: &[u8]) -> Result<(), HistoryStoreError>;
     fn media(&self, id: &MediaId) -> Result<Option<Vec<u8>>, HistoryStoreError>;
     fn remove_media(&self, ids: &[MediaId]) -> Result<(), HistoryStoreError>;
-    /// Deletes every entry and all media.
+    /// Deletes every entry and all media, and leaves the recovery copies.
     fn clear(&self) -> Result<(), HistoryStoreError>;
+
+    /// Every recovery copy, all of them each time. A store that a recovery key
+    /// is used with has the three methods for them. A copy must last as long as
+    /// the entries: without one, the recovery key opens nothing.
+    fn recovery_copies(&self) -> Result<Vec<RecoveryCopy>, HistoryStoreError> {
+        Err(no_recovery_copies())
+    }
+    /// Files a copy under its name, replacing one already there. Returns once
+    /// it is stored.
+    fn put_recovery_copy(&self, _copy: &RecoveryCopy) -> Result<(), HistoryStoreError> {
+        Err(no_recovery_copies())
+    }
+    /// Deletes the named copies. A name that is not there is ignored.
+    fn remove_recovery_copies(&self, _names: &[[u8; 16]]) -> Result<(), HistoryStoreError> {
+        Err(no_recovery_copies())
+    }
+}
+
+fn no_recovery_copies() -> HistoryStoreError {
+    HistoryStoreError::Unavailable(
+        "it keeps no recovery copies; implement the store's three methods for them".into(),
+    )
 }
 
 #[derive(Clone, Debug, Default)]

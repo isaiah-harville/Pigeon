@@ -13,7 +13,7 @@
      `open`, `associated_data`.
    - crates/pigeon-client/src/history/fact.rs `MessageRef::fact_id`,
      `HistoryFact::id`, `may_change`.
-   - crates/pigeon-client/src/history/sync.rs `import_one`.
+   - crates/pigeon-client/src/history/intake.rs `import_one`.
    - crates/pigeon-client/src/history/merge.rs `Merge::apply_new`.
    - crates/pigeon-client/src/client/history.rs `observe`, `record`.
 

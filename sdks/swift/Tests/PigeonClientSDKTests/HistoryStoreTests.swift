@@ -40,6 +40,19 @@ final class HistoryStoreTests: XCTestCase {
     XCTAssertEqual(texts, ["hello"])
   }
 
+  func testAStoreWithoutRecoveryCopiesSaysWhatItLacks() async throws {
+    let phone = try client("phone")
+    try phone.useHistory(backupIn: EntryStore())
+    let key = try phone.createRecoveryKey()
+    try phone.confirmRecoveryKey(typed: key)
+    let sync = try await phone.syncHistory()
+    guard case .unavailable(let message) = sync.state else {
+      return XCTFail("\(sync.state)")
+    }
+    XCTAssertTrue(message.contains("recovery copies"))
+    XCTAssertTrue(try phone.recoveryStatus().needsSync)
+  }
+
   func testAnErrorOfTheStoreIsAState() async throws {
     let phone = try client("phone")
     try phone.useHistory(keys: keys, store: EntryStore(failure: .Full))
@@ -66,6 +79,33 @@ private final class EntryKeys: HistoryKeyStore, @unchecked Sendable {
   func allKeys() throws -> [Data] { lock.withLock { Array(keys.values) } }
   func addKey(id: Data, key: Data) throws { lock.withLock { keys[id] = key } }
   func removeKey(id: Data) throws { lock.withLock { keys[id] = nil } }
+}
+
+/// Keeps what a client backs up, and nothing it can read.
+actor BackupStore: HistoryStore {
+  private let account: String
+  private(set) var entries: [Data: HistoryEntry] = [:]
+  private var media: [Data: Data] = [:]
+  private var copies: [Data: RecoveryCopy] = [:]
+
+  init(account: String) { self.account = account }
+
+  func owner() async throws -> Data { Data(account.utf8) }
+  func restore() async throws {}
+  func put(entries new: [HistoryEntry]) async throws {
+    for entry in new { entries[entry.name] = entry }
+  }
+  func remove(names: [Data]) async throws { for name in names { entries[name] = nil } }
+  func changes(since _: Data?) async throws -> HistoryChanges {
+    HistoryChanges(entries: Array(entries.values), cursor: Data(), more: false)
+  }
+  func putMedia(id: Data, sealed: Data) async throws { media[id] = sealed }
+  func media(id: Data) async throws -> Data? { media[id] }
+  func removeMedia(ids: [Data]) async throws { for id in ids { media[id] = nil } }
+  func clear() async throws { (entries, media) = ([:], [:]) }
+  func recoveryCopies() async throws -> [RecoveryCopy] { Array(copies.values) }
+  func putRecoveryCopy(_ copy: RecoveryCopy) async throws { copies[copy.name] = copy }
+  func removeRecoveryCopies(names: [Data]) async throws { for name in names { copies[name] = nil } }
 }
 
 private actor EntryStore: HistoryStore {

@@ -7,15 +7,15 @@ use std::collections::HashMap;
 
 use pigeon_core::{AccountName, Error as CoreError, MemberId, PersonId};
 
-use super::decisions::encoded_card;
-use super::{Client, ClientError, TrustLevel, now_ms};
+use crate::client::decisions::encoded_card;
+use crate::client::{Client, ClientError, TrustLevel, now_ms};
 use crate::directory::Account;
 use crate::history::ContactFact;
 
 impl Client {
     /// This device's contacts as history writes them. A trust level above
     /// "vouched" stays on the device that earned it (ADR 0018).
-    pub(super) fn contact_facts(&self) -> Result<Vec<ContactFact>, ClientError> {
+    pub(in crate::client) fn contact_facts(&self) -> Result<Vec<ContactFact>, ClientError> {
         let writer = self.member_id();
         let mailboxes: HashMap<_, _> = self
             .snapshot()?
@@ -77,7 +77,7 @@ impl Client {
 
     /// Tells history which contacts are devices of a person, so a chat that
     /// one of them started goes on as the chat with that person.
-    pub(super) fn note_joined_contacts(&mut self) -> Result<(), ClientError> {
+    pub(in crate::client) fn note_joined_contacts(&mut self) -> Result<(), ClientError> {
         let mut contacts = self.directory.contacts.iter();
         if self.history().is_none() || !contacts.any(|contact| contact.account.is_some()) {
             return Ok(());

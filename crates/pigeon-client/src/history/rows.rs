@@ -367,9 +367,7 @@ impl Rows<'_> {
     }
 
     pub(super) fn put_state(&self, state: &State) -> Result<(), HistoryError> {
-        let sealed = self
-            .keys
-            .seal_local("state", &Zeroizing::new(state.encode()))?;
+        let sealed = self.keys.seal_local("state", &state.encode())?;
         self.db
             .prepare_cached("INSERT OR REPLACE INTO state (id, bytes) VALUES (0, ?1)")?
             .execute([sealed])?;

@@ -1019,7 +1019,8 @@ The app and the terminal client keep their own history. A host that embeds
   open vault. The database's other columns are keyed tags.
 - A host can also put entries in a store that the user's other devices read, under
   a history key that those devices share. The history key opens entries and does
-  nothing else. No other key is ever shared.
+  nothing else. No other key is ever shared, except what a device needs to seal to
+  the user's recovery key.
 - The Swift package ships one such store, in the optional library
   `PigeonCloudHistory`: the user's private CloudKit database. The history key is the
   only Pigeon key that syncs, through iCloud Keychain, which is end-to-end encrypted
@@ -1073,6 +1074,40 @@ the app's server, which can list any device, and the relay.
   change what the new device received itself, and never go into the person's store.
 
 `formal/device_approval.pv` models the code, the approval, and the transfer.
+
+#### A recovery key
+
+A user can write down a recovery key, which brings history back when every device is lost
+([design](design/multi-device-history.md#recovery-key)). The attacker is whoever runs the
+store or the app's account server, someone with an old recovery key, or someone with a
+device the user lost.
+
+- The SDK makes the key: 256 random bits. It shows it once and keeps no copy. **Whoever
+  has it and the store reads the history**, so the host must not store, log, or send it.
+- Devices keep an ML-KEM-768 public key and a MAC key derived from it. They seal their
+  history keys to it with HPKE and MAC the result. Neither value opens anything.
+- **The store or the account server alone** learns the number, size, and dates of
+  sealed copies, and which belong to one recovery key. It can't read or replace the
+  backup. It can withhold all or part of it, or return an old one. The app shows the
+  user the date before a restore. The date comes from the copies, so a store that pairs
+  new copies with old entries is not caught.
+- **An old recovery key** still opens what was sealed before it was replaced, for someone
+  who kept a copy of the store. When a device hears of the replacement at a sync, it makes
+  a new history key, so the old recovery key opens nothing that it seals from then on. A
+  store can hide the replacement from a device, which then goes on sealing to the old key.
+  Where devices share their keys, one that has not heard yet can also rotate the history
+  key. The others may write with that key until this device hears.
+- **A lost device** that the user removed has the history keys of its time and the MAC
+  key. Once every other device rotated, it reads nothing newer. With write access to the
+  store it can plant keys and messages in the backup, or delete history, as any holder of a
+  history key can.
+- A restored device never writes under a key from the backup. It restores history and
+  history keys only: no identity, no MLS state, and nobody the user can message or trusts.
+  The host gets the list of people the user knew.
+- Turning the backup off deletes it from the store. A copy that someone took stays
+  readable with the key.
+
+`formal/recovery_backup.pv` models the copies, the notices, and a restore.
 
 ---
 

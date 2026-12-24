@@ -10,6 +10,7 @@
 
 pub mod attachment;
 mod ca;
+pub mod cloud;
 mod config;
 pub mod group;
 mod peer;

@@ -1,0 +1,209 @@
+(* A backup of message history that a recovery key opens (ADR 0018,
+   docs/design/multi-device-history.md, "Recovery key").
+
+   A person's devices seal their history keys to the public half of a recovery
+   key, and put that copy next to the sealed entries. The attacker is the store,
+   the account server, and the network: it reads, drops, repeats, and makes up
+   copies and notices, and it knows the public half.
+
+   Code:
+   - crates/pigeon-client/src/history/recovery/key.rs `RecoveryKey::keypair`,
+     `RecoveryKey::setup`.
+   - crates/pigeon-client/src/history/recovery/setup.rs `Setup::seal_copy`,
+     `seal_notice`, `read`, `notice`, `open`.
+   - crates/pigeon-client/src/history/recovery/steps.rs `keep_recovery_copy`,
+     `close_recovery_keys`, `make_wanted_key`, `restore_backup`.
+   - crates/pigeon-client/src/history/recovery/state.rs
+     `Merge::settle_recovery`.
+   - crates/pigeon-core/src/identity/backup.rs `BackupKeypair`,
+     `seal_to_backup`.
+
+   Entries are only as much of sealed_history.pv as this needs: a text under a
+   history key. That model covers names and imports.
+
+   There are three kinds of person. One never lost anything but every device.
+   One removed a device, which knows the old history key, the public half, and
+   the MAC key. One replaced a recovery key that the attacker has. *)
+
+free net: channel.
+
+type recovery_key.
+type key.
+type kemkey.
+type kempub.
+
+(* HKDF-SHA-256 of the recovery key, with one info string for each use. *)
+fun kem_seed(recovery_key): kemkey.
+fun hkdf_mac_key(recovery_key): key.
+fun recovery_id(recovery_key): bitstring.
+letfun mac_key(rk: recovery_key) = hkdf_mac_key(rk).
+letfun secret_half(rk: recovery_key) = kem_seed(rk).
+
+fun hmac(key, bitstring): bitstring.
+fun key_bytes(key): bitstring [data, typeConverter].
+
+(* RFC 9180 HPKE base mode over ML-KEM-768. It names no sender. *)
+fun kem_pk(kemkey): kempub.
+fun hpke_seal(kempub, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: kemkey, info: bitstring, aad: bitstring, m: bitstring, r: bitstring;
+  hpke_open(dk, info, aad, hpke_seal(kem_pk(dk), info, aad, m, r)) = m.
+
+fun xchacha(key, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, m: bitstring; xchacha_open(k, (n, xchacha(k, n, m))) = m.
+
+const copy_domain: bitstring.
+const history_key_info: bitstring.
+const holds_keys: bitstring.
+const is_closed: bitstring.
+
+letfun has_tag(mk: key, body: bitstring, tag: bitstring) = (tag = hmac(mk, body)).
+
+event Trusted(bitstring).
+event SharedMacKey(bitstring).
+event SealedByDevice(bitstring, key).
+event Restored(bitstring, key).
+event RestoredByAnyKey(bitstring, key).
+event ClosedByDevice(bitstring).
+event HeardClosed(bitstring).
+event Secret(bitstring).
+event SecretAfterRemoval(bitstring).
+event SecretAfterRestore(bitstring).
+event SecretAfterReplacement(bitstring).
+event SecretOfADeviceThatHasNotHeard(bitstring).
+
+(* A device puts its history key in the store, sealed to a public half. *)
+let StoreCopy(id: bitstring, public_half: kempub, mk: key, k: key, slot: bitstring, r: bitstring) =
+  let sealed = hpke_seal(public_half, history_key_info, (id, slot), key_bytes(k), r) in
+  let body = (copy_domain, holds_keys, id, slot, sealed) in
+  event SealedByDevice(id, k);
+  out(net, (body, hmac(mk, body))).
+
+let KeepCopy(id: bitstring, public_half: kempub, mk: key, k: key) =
+  new slot: bitstring;
+  new r: bitstring;
+  StoreCopy(id, public_half, mk, k, slot, r).
+
+let WriteText(k: key, text: bitstring) =
+  new nonce: bitstring;
+  out(net, (nonce, xchacha(k, nonce, text))).
+
+(* A new device that has only the recovery key. It makes a history key of its
+   own before it writes. *)
+let Restore(rk: recovery_key) =
+  new fresh: key;
+  new own_slot: bitstring;
+  new r: bitstring;
+  in(net, (body: bitstring, tag: bitstring));
+  let id = recovery_id(rk) in
+  let (=copy_domain, =holds_keys, =id, slot: bitstring, sealed: bitstring) = body in
+  if has_tag(mac_key(rk), body, tag) then
+  let key_bytes(restored) = hpke_open(secret_half(rk), history_key_info, (id, slot), sealed) in
+  event Restored(id, restored);
+  event RestoredByAnyKey(id, restored);
+  let writes_with = fresh in
+  (StoreCopy(id, kem_pk(secret_half(rk)), mac_key(rk), writes_with, own_slot, r)
+| (! new text: bitstring;
+     event SecretAfterRestore(text);
+     WriteText(writes_with, text))).
+
+(* Another device of the person's hears that a recovery key was closed. *)
+let Hear(id: bitstring, mk: key) =
+  in(net, (body: bitstring, tag: bitstring));
+  let (=copy_domain, =is_closed, =id) = body in
+  if has_tag(mk, body, tag) then
+  event HeardClosed(id).
+
+let Close(id: bitstring, mk: key) =
+  let body = (copy_domain, is_closed, id) in
+  event ClosedByDevice(id);
+  out(net, (body, hmac(mk, body))).
+
+(* A store that holds the backup never learns a text. *)
+query text: bitstring; event(Secret(text)) && attacker(text).
+
+(* A removed device learns no text written under the key made when it left,
+   though it knows the public half and the MAC key. *)
+query text: bitstring; event(SecretAfterRemoval(text)) && attacker(text).
+
+(* Nobody but the person learns what a restored device writes, whatever backup
+   the store gave it. *)
+query text: bitstring; event(SecretAfterRestore(text)) && attacker(text).
+
+(* A replaced recovery key opens nothing that is sealed later. *)
+query text: bitstring; event(SecretAfterReplacement(text)) && attacker(text).
+
+(* The gap: a device that has not heard of the replacement seals its newest
+   history key to the old recovery key. *)
+query text: bitstring; event(SecretOfADeviceThatHasNotHeard(text)) && attacker(text).
+
+(* A history key from a backup is one that a device of this person sealed. *)
+query id: bitstring, k: key;
+  event(Restored(id, k)) && event(Trusted(id)) ==> event(SealedByDevice(id, k)).
+
+(* The gap: a removed device knows the MAC key, so with the store it can plant a
+   key it made, and messages under it. *)
+query id: bitstring, k: key;
+  event(RestoredByAnyKey(id, k)) && event(SharedMacKey(id)) ==> event(SealedByDevice(id, k)).
+
+(* Only a device that had the recovery key can say that it was closed. *)
+query id: bitstring;
+  event(HeardClosed(id)) && event(Trusted(id)) ==> event(ClosedByDevice(id)).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query id: bitstring, k: key; event(Restored(id, k)).
+query id: bitstring; event(HeardClosed(id)).
+
+process
+  (* A person who lost every device, and nothing else. *)
+  (! new rk: recovery_key; new k: key;
+     let id = recovery_id(rk) in
+     event Trusted(id);
+     out(net, (id, kem_pk(secret_half(rk))));
+     ((! KeepCopy(id, kem_pk(secret_half(rk)), mac_key(rk), k))
+    | (! new text: bitstring; event Secret(text); WriteText(k, text))
+    | (! Restore(rk))
+    | (! Hear(id, mac_key(rk)))
+    | Close(id, mac_key(rk))))
+  (* A person who removed a device: the others make a new history key and seal
+     it to the same public half. *)
+| (! new rk: recovery_key; new old: key; new k: key;
+     let id = recovery_id(rk) in
+     event SharedMacKey(id);
+     out(net, (id, kem_pk(secret_half(rk)), mac_key(rk), old));
+     let rotated = k in
+     ((! KeepCopy(id, kem_pk(secret_half(rk)), mac_key(rk), old))
+    | (! KeepCopy(id, kem_pk(secret_half(rk)), mac_key(rk), rotated))
+    | (! new text: bitstring; event SecretAfterRemoval(text); WriteText(rotated, text))
+    | (! Restore(rk))))
+  (* A person who replaced a recovery key that the attacker has. *)
+| (! new old_rk: recovery_key; new new_rk: recovery_key; new old: key; new k: key;
+     let old_id = recovery_id(old_rk) in
+     out(net, old_rk);
+     (KeepCopy(old_id, kem_pk(secret_half(old_rk)), mac_key(old_rk), old) | Close(old_id, mac_key(old_rk)) |
+     let seals_to = new_rk in
+     let writes_after = k in
+     let id = recovery_id(seals_to) in
+     ((! KeepCopy(id, kem_pk(secret_half(seals_to)), mac_key(seals_to), old))
+    | (! KeepCopy(id, kem_pk(secret_half(seals_to)), mac_key(seals_to), writes_after))
+    | (! new text: bitstring; event SecretAfterReplacement(text); WriteText(writes_after, text)))))
+  (* The same, with another device that hears of it. It seals its keys to the new
+     recovery key and writes under a history key that it makes then. *)
+| (! new old_rk: recovery_key; new new_rk: recovery_key; new old: key;
+     let old_id = recovery_id(old_rk) in
+     let id = recovery_id(new_rk) in
+     out(net, old_rk);
+     (KeepCopy(old_id, kem_pk(secret_half(old_rk)), mac_key(old_rk), old)
+    | Close(old_id, mac_key(old_rk))
+    | (new made_then: key;
+       in(net, (body: bitstring, tag: bitstring));
+       let (=copy_domain, =is_closed, =old_id) = body in
+       if has_tag(mac_key(old_rk), body, tag) then
+       let writes_after_hearing = made_then in
+       (KeepCopy(id, kem_pk(secret_half(new_rk)), mac_key(new_rk), old)
+      | KeepCopy(id, kem_pk(secret_half(new_rk)), mac_key(new_rk), writes_after_hearing)
+      | (! new text: bitstring; event SecretAfterReplacement(text); WriteText(writes_after_hearing, text))))))
+  (* The same, with a device that has not heard of it. *)
+| (! new old_rk: recovery_key; new k: key;
+     out(net, old_rk);
+     ((! KeepCopy(recovery_id(old_rk), kem_pk(secret_half(old_rk)), mac_key(old_rk), k))
+    | (! new text: bitstring; event SecretOfADeviceThatHasNotHeard(text); WriteText(k, text))))

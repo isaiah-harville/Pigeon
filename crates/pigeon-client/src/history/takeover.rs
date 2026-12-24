@@ -152,7 +152,7 @@ impl Merge<'_> {
         };
         match &fact {
             HistoryFact::Message(message) => {
-                let is_deleted = self.state.deleted_up_to_ms >= Some(message.recorded_at_ms);
+                let is_deleted = self.state.takes_after_ms >= Some(message.recorded_at_ms);
                 if is_deleted || taking.is_ephemeral(&message.conversation) {
                     return Ok(Applied::Dead);
                 }

@@ -42,10 +42,11 @@ Each source was read for this design. "Differs" says where Pigeon departs.
 | Sealed iCloud history | [Messages in iCloud](https://support.apple.com/102651) keeps messages in iCloud under a key on the user's trusted devices. | The SDK seals entries itself, because CloudKit's keys are not exclusive to the user by default. It never copies the key into iCloud Backup, which Messages does by default. |
 | Approval before old messages | Signal [asks on the phone](https://signal.org/blog/a-synchronized-start-for-linked-devices/) before it sends history. Matrix shares keys only with verified devices of the same user. | Signal scans a QR code. Here the device joins chats first and asks later. |
 | The approval code | [Matrix SAS](https://spec.matrix.org/latest/client-server-api/#short-authentication-string-sas-verification): commit, reveal, compare three four-digit numbers. | Matrix commits to an ephemeral key. MLS already authenticates the two devices, so Pigeon commits to a nonce. Only the older device has a button. |
-| Recovery key | [Signal](https://signal.org/blog/introducing-secure-backups/) shows a 64-character key. WhatsApp offers a [64-digit key](https://engineering.fb.com/2021/09/10/security/whatsapp-e2ee-backups/). | Pigeon adds check characters, as [Labyrinth](https://engineering.fb.com/wp-content/uploads/2023/12/theLabyrintHencryptedMessagestorageProtocol_12-6-2023.pdf) does. |
+| Recovery key | [Signal](https://signal.org/blog/introducing-secure-backups/) shows a 64-character key. WhatsApp offers a [64-digit key](https://engineering.fb.com/2021/09/10/security/whatsapp-e2ee-backups/). | The user types it back before it is used, as in Signal. Pigeon adds check characters, as [Labyrinth](https://engineering.fb.com/wp-content/uploads/2023/12/theLabyrintHencryptedMessagestorageProtocol_12-6-2023.pdf) does. |
 | New backup key when a device leaves | Labyrinth specifies a new epoch when a device is revoked. | Pigeon wraps each key to the recovery key's ML-KEM key. [Matrix](https://spec.matrix.org/latest/client-server-api/#server-side-key-backups) also encrypts backups to a public key. |
+| A MAC over the sealed keys, from the recovery key | Matrix proposes it in [MSC4048](https://github.com/matrix-org/matrix-spec-proposals/pull/4048), which is still open. | Matrix's current backups carry a MAC that covers nothing, so anyone with the public key can add to one. |
 
-Six choices have no shipped precedent that we found:
+Eight choices have no shipped precedent that we found:
 
 - The server, not a device, signs the whole list.
 - One signed list authorizes commits in every group.
@@ -56,6 +57,10 @@ Six choices have no shipped precedent that we found:
 - A device joins chats without approval but needs approval for old messages.
   iMessage does the first half and Signal the second. We found no system that
   does both this way.
+- A restored device makes a new history key before it writes. Labyrinth describes the
+  risk of a planted key and accepts it.
+- A notice in the store tells a person's other devices that a recovery key was
+  replaced or turned off. Other systems ask their account server.
 
 Key transparency ([draft-ietf-keytrans-protocol-06](https://datatracker.ietf.org/doc/draft-ietf-keytrans-protocol/))
 would let users audit a directory. Apple runs it for iMessage. It is still a

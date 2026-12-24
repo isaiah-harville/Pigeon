@@ -100,11 +100,20 @@ fn keys_that_cannot_be_read_stop_the_sync_and_nothing_else() {
         fn remove(&self, _: HistoryKeyId) -> Result<(), HistoryStoreError> {
             unreachable!()
         }
+        fn recovery(&self) -> Result<Vec<RecoverySetup>, HistoryStoreError> {
+            unreachable!()
+        }
+        fn add_recovery(&self, _: &RecoverySetup) -> Result<(), HistoryStoreError> {
+            unreachable!()
+        }
+        fn remove_recovery(&self, _: [u8; 16]) -> Result<(), HistoryStoreError> {
+            unreachable!()
+        }
     }
     let mut phone = Device::first();
     phone.gets(ALICE, member(ALICE), "1", "while locked");
     let stopped = Syncer {
-        keys: &Locked,
+        keys: KeyRing::Shared(&Locked),
         ..phone.syncer()
     }
     .sync(START);

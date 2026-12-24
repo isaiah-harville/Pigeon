@@ -192,6 +192,123 @@ approval sends up to 256 MiB, newest messages first.
 
 Messages that came this way stay out of the new device's history store.
 
+## Give the user a recovery key
+
+A user who loses every device can still get their old messages back, with one key that
+they wrote down. Nobody else can: not you, and not whoever runs the storage. You supply
+storage that lasts. A relay deletes what it holds after 30 days, so it is no backup.
+
+### Choose where the backup goes
+
+- **The user's devices already share a store and its keys**, as with
+  [iCloud](icloud-history.md). Keep `useHistory(keys:store:)`. The recovery key opens
+  that same store. `CloudHistoryStore` supports it.
+- **They share no keys**, as in most Android, desktop, and Python apps. Call
+  `useHistory(backupIn:)` instead (`use_backed_up_history` in Python,
+  `HistoryOption::Backup` in Rust). Nothing is sent before the user has a key. The devices do
+  not get each other's messages through it.
+
+Either way, your store needs the three calls for *recovery copies*, a few small records for
+each user. Keep them for as long as the entries, and for each account apart. A
+store on your own server can be this small. In Python:
+
+```python
+--8<-- "sdks/python/tests/test_live_recovery.py:store"
+```
+
+Your server sees sealed bytes only, but let only the signed-in user read, write, or
+delete them. Whoever can write there can delete the backup.
+
+### Turn it on
+
+1. Call `createRecoveryKey` and show the 56 characters once. Ask the user to write
+   them down. Turn off screenshots and text suggestions on that screen if you can.
+2. Have them type the key back, and pass that to `confirmRecoveryKey`. Until then the key is
+   not in use.
+3. Call `syncHistory` until `more` is false. `recoveryStatus` then says `on`.
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveRecoveryTests.swift:turn-on"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_recovery.py:turn-on"
+```
+
+**Never store, log, or send the key,** and don't put it on the clipboard. The client keeps no
+copy and can't show it again. Say so to the user:
+
+> **Write this key down.** It is the only way to get your messages back if you lose all
+> your devices. We can't recover it for you.
+
+Go on calling `syncHistory` as [above](#share-it-with-the-users-other-devices). What was not
+synced is not in the backup.
+
+### Restore
+
+On a new device, offer "I have a recovery key" before "Make a recovery key". A second
+key made there would be a second backup.
+
+1. Turn history on with the same store.
+2. Ask for the key and call `findHistoryBackup`. It changes nothing.
+3. **Show the date it returns** and let the user decide. A store can hand out an old
+   backup, and this is how the user can tell.
+4. Call `restoreHistory`, then `syncHistory` until `more` is false.
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveRecoveryTests.swift:restore"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_recovery.py:restore"
+```
+
+| It fails with | Meaning |
+| --- | --- |
+| `Invalid` | A typing mistake. The message names it, often with the group of four it is in. |
+| `WrongRecoveryKey` | A real key, but not for this backup, or one that was replaced or turned off |
+| `Unknown` | The store holds no backup |
+| `Refused` | With `useHistory(backupIn:)`, this device has a backup under another key. Turn that off and sync, then restore. If a device that used that key was lost, call `restoreHistory` with that key first. |
+
+The device gets messages, edits, reactions, read marks, group names, contacts, and
+[kept files](#keep-photos-and-files). It does not get the user's identity or chats: they
+[add people again](#contacts-on-a-new-device), and nobody is trusted because of a backup.
+What the user deleted stays deleted. The device then backs up under the same key.
+
+With `useHistory(backupIn:)`, "delete all history" reaches the devices that use the same
+recovery key. Sync right after `deleteAllHistory`. If the key was replaced or the backup
+turned off before that sync, other devices keep theirs, and what this device never held
+stays in the backup.
+
+### Replace it or turn it off
+
+- **The key was lost or seen by someone.** Call `createRecoveryKey` and `confirmRecoveryKey`
+  again, then `syncHistory`. The old key opens nothing that is written from then on. **It
+  still opens older messages for someone who copied your storage before.**
+  With `useHistory(backupIn:)`, first call `restoreHistory` with the old key if the user
+  still has it and has lost a device. Messages that only the lost device got are in the
+  backup under the old key, and replacing it deletes them.
+- **Turn it off** with `turnOffRecovery`, then `syncHistory`. That deletes the backup.
+  With shared keys, the entries stay for the user's other devices.
+- **A device was removed.** Call `rotateHistoryKey`. The recovery key stays the same. With
+  `useHistory(backupIn:)`, call it on every device that is left, because each has a key of
+  its own.
+
+`recoveryStatus` says what to show:
+
+| Field | Show |
+| --- | --- |
+| `phase` is `replacedElsewhere` | "You made a new recovery key on another device. Enter it here." Then `restoreHistory`. |
+| `phase` is `turnedOffElsewhere` | The backup is off |
+| `needsSync` | The last change has not reached the store, or the backup is not complete yet. A replaced key still works. |
+| `backedUpAtMs` | "Backed up on 3 March" |
+| `awaitsConfirmation` | A key was shown and never confirmed. Offer to make a new one. |
+
+Devices that share keys follow a new recovery key by themselves. Messages that a device got
+[from an older one](#send-old-messages-to-a-new-device) are not in its backup.
+[The design](../design/multi-device-history.md#what-a-recovery-key-cannot-do) lists every
+limit.
+
 ## Move to another device
 
 `Client::export_state` leaves history out. To take it along:
@@ -221,6 +338,7 @@ open the client:
 - `useHistory(keys:store:)` also shares it. [Keep history in iCloud](icloud-history.md)
   with the types that the package has for that, or implement `HistoryKeyStore` and
   `HistoryStore` yourself.
+- `useHistory(backupIn:)` keeps a backup for [a recovery key](#give-the-user-a-recovery-key).
 
 | To | Call |
 | --- | --- |
@@ -234,6 +352,8 @@ open the client:
 | Send them to a new one | `pendingApprovals`, `approveHistory`, `declineHistory` |
 | Show how far that is | `historyTransfers` |
 | Replace the history key | `rotateHistoryKey` |
+| Back up under a recovery key | `createRecoveryKey`, `confirmRecoveryKey`, `recoveryStatus`, `turnOffRecovery` |
+| Restore with it | `findHistoryBackup`, `restoreHistory` |
 
 `syncHistory` throws only for a fault of the client. What the store cannot do is in
 `HistorySync.state`, and messages keep working:

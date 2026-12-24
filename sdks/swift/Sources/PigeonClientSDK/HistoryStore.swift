@@ -29,8 +29,30 @@ public protocol HistoryStore: Sendable {
   func putMedia(id: Data, sealed: Data) async throws
   func media(id: Data) async throws -> Data?
   func removeMedia(ids: [Data]) async throws
-  /// Deletes every entry and all media.
+  /// Deletes every entry and all media, and leaves the recovery copies.
   func clear() async throws
+
+  /// Every recovery copy, all of them each time. The client uses these three
+  /// only for a user with a recovery key. Keep copies for as long as entries:
+  /// without one, a recovery key opens nothing.
+  func recoveryCopies() async throws -> [RecoveryCopy]
+  /// Files a copy under its name, replacing one already there. Returns once it
+  /// is stored.
+  func putRecoveryCopy(_ copy: RecoveryCopy) async throws
+  /// Deletes the named copies. A name that is not there is ignored.
+  func removeRecoveryCopies(names: [Data]) async throws
+}
+
+/// For a store of an app that offers no recovery key.
+extension HistoryStore {
+  public func recoveryCopies() throws -> [RecoveryCopy] { throw noRecoveryCopies }
+  public func putRecoveryCopy(_: RecoveryCopy) throws { throw noRecoveryCopies }
+  public func removeRecoveryCopies(names _: [Data]) throws { throw noRecoveryCopies }
+
+  private var noRecoveryCopies: HistoryStoreError {
+    .Unavailable(
+      message: "it keeps no recovery copies; implement the store's three methods for them")
+  }
 }
 
 extension MessagingClient {
@@ -39,6 +61,13 @@ extension MessagingClient {
   /// events, and then `syncHistory`.
   public func useHistory(keys: any HistoryKeyStore, store: any HistoryStore) throws {
     try useSharedHistory(keys: keys, store: HistoryRequests(store: store))
+  }
+
+  /// Keeps message history on this device, and a backup in `store` that only a
+  /// recovery key opens, for an app whose devices share no keys. Nothing is sent
+  /// before `confirmRecoveryKey` or `restoreHistory`.
+  public func useHistory(backupIn store: any HistoryStore) throws {
+    try useBackedUpHistory(store: HistoryRequests(store: store))
   }
 }
 
@@ -75,6 +104,9 @@ private final class HistoryRequests: HistoryStoreHandler {
     case .putMedia(let id, let sealed): try await store.putMedia(id: id, sealed: sealed)
     case .removeMedia(let ids): try await store.removeMedia(ids: ids)
     case .clear: try await store.clear()
+    case .recoveryCopies: return .recoveryCopies(copies: try await store.recoveryCopies())
+    case .putRecoveryCopy(let copy): try await store.putRecoveryCopy(copy)
+    case .removeRecoveryCopies(let names): try await store.removeRecoveryCopies(names: names)
     }
     return .done
   }
