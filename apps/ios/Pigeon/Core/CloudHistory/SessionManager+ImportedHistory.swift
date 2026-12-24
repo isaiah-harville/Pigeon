@@ -30,7 +30,8 @@ extension SessionManager {
     try history.follow(contents)
     conversationStore.reload(contents.direct)
     showGroups(contents)
-    for (id, messages) in contents.direct {
+    let shared = try history.sharedChats()
+    for (id, messages) in contents.direct where !shared.contains(id) {
       let incoming = messages.filter { !$0.mine }
       try noteRead(
         .direct(id), all: incoming.map(\.date), here: incoming.contains(where: \.isFromHere),
@@ -86,10 +87,12 @@ private extension HistoryRow {
 }
 
 private struct ShownChats: Equatable {
+  let names: [Data: String]
   let direct: [Data: [ChatMessage]]
   let groups: [Data: [GroupChatEntry]]
 
   init(_ session: SessionManager) {
+    names = session.contactNames
     direct = session.conversationStore.persistedConversations
     groups = session.groupConversations.mapValues(\.messages)
   }

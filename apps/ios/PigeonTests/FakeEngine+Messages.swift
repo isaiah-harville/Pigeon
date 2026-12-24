@@ -15,7 +15,10 @@ nonisolated extension FakeEngine {
   ) throws -> String {
     let id = id ?? UUID().uuidString
     return try edit { state in
-      guard let contact = state.contacts[memberId], contact.relationship != .incomingRequest else {
+      let devices = state.devices(of: memberId)
+      guard let contact = devices.lazy.compactMap({ state.contacts[$0] }).first,
+        contact.relationship != .incomingRequest
+      else {
         throw refused("not a contact")
       }
       guard state.sentIDs.insert(id.lowercased()).inserted else { return id }
@@ -24,14 +27,14 @@ nonisolated extension FakeEngine {
         guard !contact.introductionSent, attachments.isEmpty else {
           throw refused("one introduction, without attachments")
         }
-        state.contacts[memberId]?.introductionSent = true
+        for device in devices { state.contacts[device]?.introductionSent = true }
       }
       let body = EventBody.message(
         from: state.reference, messageId: id, text: text, request: isRequest,
         sentAtMs: Date().unixMilliseconds, replyQuote: replyQuote, linkPreview: linkPreview,
         attachments: attachments)
       state.history.record(body, me: state.memberID, chat: memberId)
-      state.send(.application(body), to: memberId, messageID: id)
+      for device in devices { state.send(.application(body), to: device, messageID: id) }
       return id
     }
   }
@@ -58,11 +61,14 @@ nonisolated extension FakeEngine {
     to member: String, id: String? = nil, _ body: (ContactRef) -> EventBody
   ) throws -> String {
     try edit { state in
-      guard state.contacts[member]?.relationship == .contact else {
+      let devices = state.devices(of: member)
+      guard devices.contains(where: { state.contacts[$0]?.relationship == .contact }) else {
         throw refused("not a contact")
       }
       state.history.record(body(state.reference), me: state.memberID, chat: member)
-      state.send(.application(body(state.reference)), to: member, messageID: id)
+      for device in devices {
+        state.send(.application(body(state.reference)), to: device, messageID: id)
+      }
       return id ?? UUID().uuidString
     }
   }

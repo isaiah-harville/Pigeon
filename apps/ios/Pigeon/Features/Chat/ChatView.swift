@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ChatView: View {
   @Environment(SessionManager.self) private var session
-  let contact: Contact
+  private let opened: Contact
 
   @State private var draft = ""
   @State private var showSafetyNumber = false
@@ -25,6 +25,12 @@ struct ChatView: View {
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "chat-bottom"
+
+  init(contact: Contact) { opened = contact }
+
+  /// The contact gets another id when they link a second device, also while
+  /// this chat is open.
+  private var contact: Contact { session.knownContact(opened.id) ?? opened }
 
   var body: some View {
     chatLayout
@@ -67,10 +73,7 @@ struct ChatView: View {
         $media, photos: session.chatPhotos(with: contact), senderName: session.senderName
       ) { jumpTarget = UUID(uuidString: $0.messageID) }
       .sheet(isPresented: $showSafetyNumber) {
-        SafetyNumberSheet(
-          number: session.safetyNumber(with: contact), name: contact.displayName,
-          isVerified: session.isVerifiedInPerson(contact)
-        ) { session.markVerifiedInPerson(contact) }
+        SafetyNumberSheet(contact: contact)
       }
       .alert("Rename Contact", isPresented: $showRename) {
         TextField("Name", text: $newName)

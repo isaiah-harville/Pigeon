@@ -73,6 +73,25 @@ final class ConversationStore {
     persistedConversations[contactID] = nil
   }
 
+  /// Files a chat under another name, in the order of its messages.
+  func move(from old: Data, to new: Data) {
+    Self.move(from: old, to: new, in: &conversations)
+    Self.move(from: old, to: new, in: &persistedConversations)
+  }
+
+  private static func move(from old: Data, to new: Data, in map: inout [Data: [ChatMessage]]) {
+    guard let moved = map.removeValue(forKey: old) else { return }
+    var merged = map[new] ?? []
+    let held = Set(merged.map(\.id))
+    var next = 0
+    for message in moved where !held.contains(message.id) {
+      while next < merged.count, merged[next].date <= message.date { next += 1 }
+      merged.insert(message, at: next)
+      next += 1
+    }
+    map[new] = merged
+  }
+
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {
     mutate(messageID: messageID, contactID: contactID) { $0.delivery = status }
   }

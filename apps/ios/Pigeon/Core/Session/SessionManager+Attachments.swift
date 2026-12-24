@@ -34,7 +34,7 @@ extension SessionManager {
     answering: ChatMessage?, to contact: Contact
   ) throws {
     guard canSendMessage(to: contact),
-      let contactIndex = contacts.firstIndex(where: { $0.id == contact.id })
+      let contactIndex = contactIndex(contact.id)
     else { throw AttachmentSendError.unavailable }
     guard contacts[contactIndex].requestState == .none else {
       for item in prepared { item.discard() }
@@ -85,7 +85,7 @@ extension SessionManager {
   }
 
   func uploadDirectAttachments(messageID: UUID, contactID: Data) {
-    guard let contact = contacts.first(where: { $0.id == contactID }),
+    guard let contact = knownContact(contactID),
       let message = conversationStore.message(id: messageID, for: contactID)
     else { return }
     let relays = contact.relayURLs.map(\.absoluteString)
@@ -102,6 +102,7 @@ extension SessionManager {
   }
 
   private func failDirectUpload(messageID: UUID, contactID: Data) {
+    let contactID = currentChatID(contactID)
     conversationStore.editAttachments(messageID: messageID, contactID: contactID) { list in
       for index in list.indices where list[index].pointer == nil {
         list[index].state = .uploadFailed
@@ -114,7 +115,8 @@ extension SessionManager {
   private func finishDirectUpload(
     _ uploaded: [MessageAttachment], messageID: UUID, contactID: Data
   ) {
-    guard let contact = contacts.first(where: { $0.id == contactID }) else { return }
+    guard let contact = knownContact(contactID) else { return }
+    let contactID = contact.id
     conversationStore.editAttachments(messageID: messageID, contactID: contactID) { list in
       list = uploaded
     }
@@ -204,7 +206,8 @@ extension SessionManager {
   ) {
     switch location {
     case .direct(let contactID, let messageID):
-      conversationStore.editAttachments(messageID: messageID, contactID: contactID, edit)
+      conversationStore.editAttachments(
+        messageID: messageID, contactID: currentChatID(contactID), edit)
     case .group(let groupID, let entryID):
       guard
         let index = groupConversations[groupID]?.messages.firstIndex(where: { entry in

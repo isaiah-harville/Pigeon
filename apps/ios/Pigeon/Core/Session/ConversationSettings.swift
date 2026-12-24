@@ -1,7 +1,7 @@
 import Foundation
 
-/// Names a chat in the list: a 1:1 chat by the contact's member id, or a group
-/// by its group id.
+/// Names a chat in the list: a 1:1 chat by the contact's id, or a group by its
+/// group id.
 nonisolated enum ConversationID: Hashable {
   case direct(Data)
   case group(Data)
@@ -79,6 +79,43 @@ nonisolated struct ConversationSettings: Equatable, Codable {
   }
 }
 
+/// Two chats that become one, once their contact linked the two devices.
+nonisolated extension ConversationSettings {
+  struct Chat {
+    /// Nil when the user changed nothing and read nothing in it.
+    var settings: ConversationSettings?
+    var hasMessages: Bool
+    var firstUnread: Date?
+
+    var isUntouched: Bool { settings == nil && !hasMessages }
+  }
+
+  /// No unread message turns read. History knows one mark for both and may raise
+  /// it later, so the chat is marked unread as well. It is muted, pinned, or
+  /// without read receipts if either was. A chat that was never used has no say.
+  static func merged(moving old: Chat, into new: Chat) -> Self {
+    let (moved, held) = (old.settings ?? Self(), new.settings ?? Self())
+    if old.isUntouched { return held }
+    if new.isUntouched { return moved }
+    let firstUnread = [old.firstUnread, new.firstUnread].compactMap(\.self).min()
+    var merged = held
+    merged.mutedUntil = [held.mutedUntil, moved.mutedUntil].compactMap(\.self).max()
+    merged.markedUnread =
+      held.markedUnread || moved.markedUnread || firstUnread != nil
+    merged.pinned = held.pinned || moved.pinned
+    merged.readReceiptsOff = held.readReceiptsOff || moved.readReceiptsOff
+    merged.archived =
+      switch (old.hasMessages, new.hasMessages) {
+      case (true, false): moved.archived
+      case (false, true): held.archived
+      default: held.archived && moved.archived
+      }
+    merged.lastReadAt =
+      firstUnread?.previous ?? [held.lastReadAt, moved.lastReadAt].compactMap(\.self).max()
+    return merged
+  }
+}
+
 nonisolated extension ConversationSettings {
   private enum CodingKeys: String, CodingKey {
     case mutedUntil, lastReadAt, markedUnread, pinned, archived, readReceiptsOff
@@ -150,6 +187,13 @@ nonisolated struct ConversationSettingsBook: Equatable {
 
   mutating func remove(_ id: ConversationID) {
     entries[id] = nil
+  }
+
+  mutating func move(
+    from old: ConversationID, to new: ConversationID, merged: ConversationSettings
+  ) {
+    entries[old] = nil
+    update(new) { $0 = merged }
   }
 
   /// Stores from before read markers existed have no settings at all. Every

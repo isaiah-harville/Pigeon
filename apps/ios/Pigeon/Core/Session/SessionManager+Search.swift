@@ -39,7 +39,7 @@ extension SessionManager {
 
   func conversationName(_ conversation: ConversationID) -> String {
     switch conversation {
-    case .direct(let id): contacts.first { $0.id == id }?.displayName ?? restoredName(of: id)
+    case .direct(let id): knownContact(id)?.displayName ?? restoredName(of: id)
     case .group(let id):
       groups.first { $0.groupID == id }?.name ?? restoredNames.groups[id] ?? "Group"
     }

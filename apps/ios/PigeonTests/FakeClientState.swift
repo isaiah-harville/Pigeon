@@ -22,6 +22,8 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   var joins: [InviteJoin] = []
   /// Who has each of this client's group messages.
   var delivered: [String: Set<String>] = [:]
+  /// The devices of each person who linked several, by person id.
+  var persons: [String: FakePerson] = [:]
   /// The introductions this client has shown its user, by sender.
   var introductions: Set<String> = []
 
@@ -33,9 +35,27 @@ nonisolated final class FakeClientState: @unchecked Sendable {
 
   var reference: ContactRef { ContactRef(memberId: memberID, name: name) }
 
+  func devices(of recipient: String) -> [String] { persons[recipient]?.devices ?? [recipient] }
+
+  /// Says that `devices` are one person's, as the engine does once it read
+  /// their device list.
+  func link(_ devices: [String], as person: String) {
+    let joined = devices.filter { persons[person]?.devices.contains($0) != true }
+    persons[person, default: FakePerson()].devices = devices
+    for device in devices {
+      contacts[device]?.conversationId = person
+      history.link(device, to: person)
+    }
+    for device in joined { emit(.person(event: .conversationRenamed(from: device, to: person))) }
+  }
+
   func emit(_ body: EventBody) {
     events.append(Event(id: UUID().uuidString, body: body))
   }
+}
+
+nonisolated struct FakePerson {
+  var devices: [String] = []
 }
 
 /// One thing on its way from a client to another over a relay.
@@ -136,6 +156,6 @@ nonisolated extension PigeonClientSDK.Contact {
     PigeonClientSDK.Contact(
       memberId: reference.memberId, name: reference.name, relays: relays,
       relationship: relationship, trust: .unverified, preferredRelay: nil, chatOpen: false,
-      introductionSent: false)
+      introductionSent: false, conversationId: reference.memberId)
   }
 }

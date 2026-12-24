@@ -12,7 +12,7 @@ struct AddGroupMemberView: View {
     guard let group else { return [] }
     return session.contacts.filter { contact in
       contact.hasOpenChat && contact.requestState == .none
-        && !group.members.contains(contact.id)
+        && session.device(of: contact.id, toJoin: group.members) != nil
         && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
     }
   }

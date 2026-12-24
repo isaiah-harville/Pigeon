@@ -26,18 +26,22 @@ extension SessionManager {
     }
   }
 
-  /// `message` as history holds it, or as it is when history does not.
-  func held(_ message: ChatMessage, as wireID: String, with contactID: Data) throws -> ChatMessage {
-    let sender = message.mine ? myID : contactID
-    let name = contacts.first { $0.id == contactID }?.displayName ?? ""
-    return try history?.held(message, as: .direct(wireID, from: sender), contactName: name)
+  /// `message` as history holds it, or as it is when history does not. `sender`
+  /// is the device that a contact wrote it on, for one just received.
+  func held(
+    _ message: ChatMessage, as wireID: String, with contactID: Data, from sender: Data?
+  ) throws -> ChatMessage {
+    let reference =
+      message.kept?.message ?? .direct(wireID, from: sender ?? (message.mine ? myID : contactID))
+    let name = knownContact(contactID)?.displayName ?? ""
+    return try history?.held(message, as: reference, contactName: name)
       ?? message
   }
 
   /// Brings a message up to date with history after it was sent or changed.
   func adopt(messageID: UUID, contactID: Data) {
     guard let message = conversationStore.message(id: messageID, for: contactID),
-      let held = try? held(message, as: message.wireID, with: contactID), held != message
+      let held = try? held(message, as: message.wireID, with: contactID, from: nil), held != message
     else { return }
     conversationStore.mutate(messageID: messageID, contactID: contactID) { $0 = held }
   }
@@ -48,7 +52,7 @@ extension SessionManager {
   ) throws {
     guard let message = conversationStore.message(id: messageID, for: contactID) else { return }
     if message.kept?.message.messageId == wireID, message.kept?.differs == false {
-      let held = try held(message, as: wireID, with: contactID)
+      let held = try held(message, as: wireID, with: contactID, from: nil)
       conversationStore.mutate(messageID: messageID, contactID: contactID) { $0 = held }
     } else {
       conversationStore.changeUnheld(messageID: messageID, contactID: contactID, apply)

@@ -141,13 +141,14 @@ nonisolated extension HistoryMessageRef {
 }
 
 nonisolated extension ConversationID {
-  /// Nil for the chat of an account, which this app has none of.
   init?(_ conversation: HistoryConversation) {
     switch conversation {
     case .direct(.device(let member)):
       guard let id = Data(hexEncoded: member) else { return nil }
       self = .direct(id)
-    case .direct(.account): return nil
+    case .direct(.account(let person)):
+      guard let id = Data(hexEncoded: person) else { return nil }
+      self = .direct(id)
     case .group(let group):
       guard let id = Data(hexEncoded: group) else { return nil }
       self = .group(id)
@@ -156,6 +157,8 @@ nonisolated extension ConversationID {
 
   var inHistory: HistoryConversation {
     switch self {
+    case .direct(let id) where id.isPersonID:
+      .direct(person: .account(accountId: id.hexEncoded))
     case .direct(let id): .direct(person: .device(memberId: id.hexEncoded))
     case .group(let id): .group(groupId: id.hexEncoded)
     }

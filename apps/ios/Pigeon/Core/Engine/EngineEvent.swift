@@ -10,6 +10,8 @@ nonisolated enum EngineEvent {
   case sent(messageID: String)
   /// A contact receives on other relays now, and the engine already uses them.
   case contactMoved(ContactRef)
+  /// Someone linked a second device, and their chat has another name.
+  case chatRenamed(from: Data, to: Data)
   /// Nothing the app records. It is acknowledged and forgotten.
   case ignored
 
@@ -23,6 +25,8 @@ nonisolated enum EngineEvent {
         switch event.body {
         case .sent(let messageID): .sent(messageID: messageID)
         case .contactRelaysChanged(let contact, _): .contactMoved(contact)
+        case .person(.conversationRenamed(let old, let new)):
+          .chatRenamed(from: member(old), to: member(new))
         default: .ignored
         }
     }
@@ -120,7 +124,7 @@ nonisolated extension SessionManager.GroupHistoryEvent {
   }
 }
 
-/// The engine names people by the hex of their member id.
+/// The engine names people by the hex of an id.
 nonisolated private func member(_ hex: String) -> Data { Data(hexEncoded: hex) ?? Data() }
 
 nonisolated extension GroupStatusEvent {

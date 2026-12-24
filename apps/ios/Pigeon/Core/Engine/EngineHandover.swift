@@ -28,7 +28,7 @@ struct EngineHandover {
   /// contact's app keeps sending nearby until it hears that this one does not.
   private func moveLocalChatsToRelays(_ core: PigeonCoreClient) throws {
     for contactID in session.localChatIDs {
-      if let contact = session.contacts.first(where: { $0.id == contactID }),
+      if let contact = session.knownContact(contactID),
         contact.requestState == .none
       {
         guard try announceRelays(to: contact, through: core) else { continue }

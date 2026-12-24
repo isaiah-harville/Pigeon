@@ -59,7 +59,7 @@ struct ArchivedChatsView: View {
           pendingDeletion = .group(group.groupID)
         }
       }
-      ForEach(session.archivedChatContacts) { contact in
+      ForEach(session.archivedChatContacts, id: \.firstDevice) { contact in
         NavigationLink {
           ChatView(contact: contact)
         } label: {

@@ -89,9 +89,7 @@ final class SessionPersistence {
       ephemeralContactIDs: Self.decodeIDs(bulk.ephemeralContactIDs),
       localChatIDs: Self.decodeIDs(bulk.bluetoothContactIDs),
       activeConversationIDs: Self.decodeIDs(bulk.activeConversationIDs),
-      blockedContacts: bulk.blockedContacts.map { blocked in
-        BlockedContact(id: blocked.id, displayName: blocked.name)
-      },
+      blockedContacts: bulk.blockedContacts.map(BlockedContact.init),
       myName: bulk.myName,
       conversationSettings: try bulk.conversationSettings.map(Self.decodeConversationSettings),
       droppedLegacyContactCount: bulk.contacts.count - contacts.count,
@@ -131,7 +129,7 @@ final class SessionPersistence {
       introductionSent: contact.introductionSent ? 1 : 0,
       introductionReceived: contact.introductionReceived ? 1 : 0,
       requestCreatedAt: contact.requestCreatedAt?.timeIntervalSince1970,
-      cardIssuedAt: contact.cardIssuedAt)
+      cardIssuedAt: contact.cardIssuedAt, linkedDevices: contact.linkedDevices)
   }
 
   /// A contact stored before post-quantum Pigeon has no member id or card and
@@ -147,7 +145,8 @@ final class SessionPersistence {
       }
       guard let id = persisted.memberID ?? card?.memberID else { return nil }
       return Contact(
-        id: id, card: card, displayName: persisted.name,
+        id: id, linkedDevices: persisted.linkedDevices, card: card,
+        displayName: persisted.name,
         relayURLs: persisted.relayURLs.compactMap { URL(string: $0) },
         preferredRelayURL: persisted.preferredRelayURL.flatMap { URL(string: $0) },
         verifiedInPerson: persisted.verifiedInPerson,
@@ -305,9 +304,7 @@ extension SessionPersistence {
       ephemeralContactIDs: snapshot.ephemeralContactIDs.map { $0.base64EncodedString() },
       bluetoothContactIDs: snapshot.localChatIDs.map { $0.base64EncodedString() },
       activeConversationIDs: snapshot.activeConversationIDs.map { $0.base64EncodedString() },
-      blockedContacts: snapshot.blockedContacts.map { blocked in
-        PersistedBlockedContact(id: blocked.id, name: blocked.displayName)
-      },
+      blockedContacts: snapshot.blockedContacts.map(PersistedBlockedContact.init),
       myName: snapshot.myName,
       conversationSettings: PersistedConversationSettings(entries: Dictionary(
         uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
@@ -327,4 +324,16 @@ extension SessionPersistence {
     }
   }
 
+}
+
+private extension BlockedContact {
+  init(_ persisted: PersistedBlockedContact) {
+    self.init(id: persisted.id, displayName: persisted.name, devices: persisted.devices)
+  }
+}
+
+private extension PersistedBlockedContact {
+  init(_ blocked: BlockedContact) {
+    self.init(id: blocked.id, name: blocked.displayName, devices: blocked.devices)
+  }
 }

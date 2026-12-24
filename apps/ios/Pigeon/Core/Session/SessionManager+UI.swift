@@ -77,7 +77,7 @@ extension SessionManager {
   }
 
   func relayHost(for contactID: Data) -> String? {
-    if let preferred = contacts.first(where: { $0.id == contactID })?.preferredRelayURL?.host {
+    if let preferred = knownContact(contactID)?.preferredRelayURL?.host {
       return preferred
     }
     return relayHosts.first ?? RelaySettings.urls().first?.host
@@ -122,28 +122,33 @@ extension SessionManager {
   }
 
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
-    contacts.first { $0.id == contact.id }?.verifiedInPerson ?? contact.verifiedInPerson
+    knownContact(contact.id)?.verifiedInPerson ?? contact.verifiedInPerson
   }
 
   /// Call only from a deliberate user action; trust never changes silently.
-  func markVerifiedInPerson(_ contact: Contact) {
-    guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+  func markVerifiedInPerson(_ contact: Contact, device: Data) {
+    guard let index = contactIndex(contact.id) else { return }
+    if contacts[index].id.isPersonID {
+      guard command({ try $0.markVerified(memberId: device.hexEncoded) }) else { return }
+      absorbEngineEvents()
+      return
+    }
     contacts[index].verifiedInPerson = true
     persist()
-    command { try $0.markVerified(memberId: contact.id.hexEncoded) }
+    command { try $0.markVerified(memberId: device.hexEncoded) }
   }
 
   func groupMemberName(_ member: Data) -> String {
     if member == myID { return "You" }
-    return contacts.first { $0.id == member }?.displayName
-      ?? blockedContacts.first { $0.id == member }?.displayName
+    return knownContact(member)?.displayName
+      ?? blockedContacts.first { $0.includes(member) }?.displayName
       ?? restoredName(of: member)
   }
 
   /// Who a group invite request is from.
   func joinRequester(_ memberID: String) -> (contact: Contact?, safetyNumber: String) {
     let member = Data(hexEncoded: memberID)
-    return (contacts.first { $0.id == member }, safetyNumber(withMember: member))
+    return (member.flatMap(knownContact), safetyNumber(withMember: member))
   }
 
   func setMyName(_ name: String) {
@@ -153,25 +158,29 @@ extension SessionManager {
   }
 
   func renameContact(_ contact: Contact, to name: String) {
-    guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+    guard let index = contactIndex(contact.id) else { return }
     let name = DisplayName.sanitize(name)
     contacts[index].displayName = name
     persist()
-    command { try $0.renameContact(memberId: contact.id.hexEncoded, name: name) }
+    _ = commandEachDevice(of: contacts[index].id) { engine, device in
+      try engine.renameContact(memberId: device.memberId, name: name)
+    }
   }
 
   func preferredRelay(for contact: Contact) -> URL? {
-    contacts.first { $0.id == contact.id }?.preferredRelayURL
+    knownContact(contact.id)?.preferredRelayURL
   }
 
   func advertisedRelays(for contact: Contact) -> [URL] {
-    contacts.first { $0.id == contact.id }?.relayURLs ?? []
+    knownContact(contact.id)?.relayURLs ?? []
   }
 
   func setPreferredRelay(_ url: URL?, for contact: Contact) {
-    guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
-    let taken = command { engine in
-      try engine.setPreferredRelay(memberId: contact.id.hexEncoded, relay: url?.absoluteString)
+    guard let index = contactIndex(contact.id) else { return }
+    let relay = url?.absoluteString
+    let taken = commandEachDevice(of: contacts[index].id) { engine, device in
+      try engine.setPreferredRelay(
+        memberId: device.memberId, relay: relay.flatMap { device.relays.contains($0) ? $0 : nil })
     }
     guard taken else { return }
     contacts[index].preferredRelayURL = url
@@ -184,7 +193,7 @@ extension SessionManager {
 
   func canSendMessage(to contact: Contact) -> Bool {
     guard !isIdentityMoveFrozen else { return false }
-    guard let current = contacts.first(where: { $0.id == contact.id }) else { return false }
+    guard let current = knownContact(contact.id) else { return false }
     switch current.requestState {
     case .none: return true
     case .incoming: return false
@@ -193,11 +202,15 @@ extension SessionManager {
   }
 
   func acceptMessageRequest(from contact: Contact) {
-    guard let index = contacts.firstIndex(where: { $0.id == contact.id }),
+    guard let index = contactIndex(contact.id),
       contacts[index].requestState == .incoming
     else { return }
     var acceptance: String?
-    command { acceptance = try $0.acceptRequest(memberId: contact.id.hexEncoded) }
+    _ = commandEachDevice(of: contacts[index].id) { engine, device in
+      guard device.relationship == .incomingRequest else { return }
+      let accepted = try engine.acceptRequest(memberId: device.memberId)
+      acceptance = acceptance ?? accepted
+    }
     guard let acceptance else { return }
     contacts[index].requestState = .none
     var accepted = ChatMessage(
@@ -211,7 +224,7 @@ extension SessionManager {
   }
 
   func acceptOutgoingRequest(from contactID: Data) {
-    guard let index = contacts.firstIndex(where: { $0.id == contactID }),
+    guard let index = contactIndex(contactID),
       contacts[index].requestState == .outgoing
     else { return }
     contacts[index].requestState = .none
@@ -222,9 +235,10 @@ extension SessionManager {
   }
 
   func unblockContact(id: Data) {
-    guard blockedContactIDs.contains(id) else { return }
-    guard command({ try $0.unblock(memberId: id.hexEncoded) }) else { return }
-    blockedContacts.removeAll { $0.id == id }
+    guard let blocked = blockedContacts.first(where: { $0.includes(id) }),
+      command({ try $0.unblock(memberId: blocked.id.hexEncoded) })
+    else { return }
+    blockedContacts.removeAll { $0.id == blocked.id }
     persist()
   }
 
@@ -249,6 +263,7 @@ extension SessionManager {
   }
 
   func deleteConversation(with contact: Contact) {
+    let contact = knownContact(contact.id) ?? contact
     guard clearMessages(in: .direct(contact.id)) else { return }
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
@@ -260,7 +275,8 @@ extension SessionManager {
   /// them again finishes what a crash cut short.
   @discardableResult
   func removeContact(_ contact: Contact) -> Bool {
-    guard engineForgets({ try $0.removeContact(memberId: contact.id.hexEncoded) }) else {
+    let contact = knownContact(contact.id) ?? contact
+    guard engineForgets({ try Self.remove(contact.id, from: $0) }) else {
       return false
     }
     guard clearMessages(in: .direct(contact.id)) else { return false }
@@ -273,6 +289,14 @@ extension SessionManager {
     return true
   }
 
+  private static func remove(_ id: Data, from engine: any MessagingClientProtocol) throws {
+    if id.isPersonID {
+      try engine.removePerson(personId: id.hexEncoded)
+    } else {
+      try engine.removeContact(memberId: id.hexEncoded)
+    }
+  }
+
   func messages(with contact: Contact) -> [ChatMessage] {
     conversationStore.messages(for: contact.id)
   }
@@ -283,7 +307,7 @@ extension SessionManager {
 
   func safetyNumber(with contact: Contact) -> String { safetyNumber(withMember: contact.id) }
 
-  private func safetyNumber(withMember memberID: Data?) -> String {
+  func safetyNumber(withMember memberID: Data?) -> String {
     guard let myMemberID, let memberID,
       let number = try? SafetyNumber.compute(localMemberID: myMemberID, remoteMemberID: memberID)
     else { return "—" }

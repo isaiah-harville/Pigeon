@@ -35,7 +35,7 @@ private struct MessageRequestDetailView: View {
     return received?.text ?? ""
   }
 
-  private var contact: Contact? { session.contacts.first { $0.id == contactID } }
+  private var contact: Contact? { session.knownContact(contactID) }
 
   var body: some View {
     Group {
@@ -80,11 +80,16 @@ private struct MessageRequestDetailView: View {
 
   private func verificationSection(_ contact: Contact) -> some View {
     Section {
-      Text(session.safetyNumber(with: contact))
-        .font(.caption.monospaced())
-        .textSelection(.enabled)
-      if !session.isVerifiedInPerson(contact) {
-        Button("Mark as Verified") { session.markVerifiedInPerson(contact) }
+      ForEach(session.safetyNumbers(with: contact)) { number in
+        if !number.name.isEmpty { Text(number.name).font(.subheadline.weight(.semibold)) }
+        Text(number.number)
+          .font(.caption.monospaced())
+          .textSelection(.enabled)
+        if number.state == .unverified {
+          Button("Mark as Verified") {
+            session.markVerifiedInPerson(contact, device: number.device)
+          }
+        }
       }
     } header: {
       Text("Verify identity")

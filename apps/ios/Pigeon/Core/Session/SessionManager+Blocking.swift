@@ -3,7 +3,7 @@ import PigeonClientSDK
 
 extension SessionManager {
   func isBlocked(memberID: Data) -> Bool {
-    blockedContactIDs.contains(memberID)
+    blockedContacts.contains { $0.includes(memberID) }
   }
 
   /// Blocks a group member whether or not they are a contact. As with
@@ -15,9 +15,12 @@ extension SessionManager {
     blockMember(id: member, displayName: groupMemberName(member))
   }
 
-  func blockMember(id: Data, displayName: String) {
+  func blockMember(id member: Data, displayName: String) {
+    let contact = knownContact(member)
+    let id = contact?.id ?? member
     if !blockedContactIDs.contains(id) {
-      blockedContacts.append(BlockedContact(id: id, displayName: displayName))
+      blockedContacts.append(BlockedContact(
+        id: id, displayName: displayName, devices: contact?.linkedDevices ?? []))
     }
     guard clearMessages(in: .direct(id)) else { return }
     conversationStore.clear(contactID: id)
@@ -28,16 +31,26 @@ extension SessionManager {
     conversationSettings.remove(.direct(id))
     guard persist() else { return }
     pruneMedia()
-    command { try $0.block(memberId: id.hexEncoded, name: displayName) }
+    command { try Self.block(id, name: displayName, in: $0) }
+  }
+
+  private static func block(
+    _ id: Data, name: String, in engine: any MessagingClientProtocol
+  ) throws {
+    if id.isPersonID {
+      try engine.blockPerson(personId: id.hexEncoded, name: name)
+    } else {
+      try engine.block(memberId: id.hexEncoded, name: name)
+    }
   }
 
   /// History names a block first, so a crash before the engine heard of it is
   /// settled at the next unlock.
   func blockWhoeverTheEngineMissed() {
     command { engine in
-      let known = Set(try engine.blocked().map(\.memberId))
+      let known = Set(try engine.blocked().flatMap { [$0.memberId, $0.conversationId] })
       for contact in blockedContacts where !known.contains(contact.id.hexEncoded) {
-        try engine.block(memberId: contact.id.hexEncoded, name: contact.displayName)
+        try Self.block(contact.id, name: contact.displayName, in: engine)
       }
     }
   }

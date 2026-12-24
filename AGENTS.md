@@ -163,7 +163,8 @@ App `Core/`:
   (unlocking, engine events, messaging, contacts, message requests, groups,
   relays, background delivery, reactions, and `+UI.swift` UI passthroughs).
   History records `DirectChatEvent` and `GroupChatEvent` (`ChatEvent.swift`), which
-  the app owns, and names every person by member id. An event is saved before the
+  the app owns, and names a person by member id, or by person id
+  once they linked several devices (`SessionManager+Persons.swift` moves the chat). An event is saved before the
   engine gets its `ack`, and an event id seen before changes nothing.
 - `Core/History/` — the app's messages in the SDK's history.
   `ChatHistory` reads and writes it, and a note (`RowNote`) holds what only this phone

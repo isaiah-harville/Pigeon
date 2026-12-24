@@ -25,13 +25,15 @@ struct PersistedContact: Codable {
   var introductionReceived: Int?
   var requestCreatedAt: TimeInterval?
   var cardIssuedAt: UInt64?
+  /// Set for a contact who linked several devices.
+  var linkedDevices: [Data] = []
 }
 
 extension PersistedContact {
   private enum CodingKeys: String, CodingKey {
     case name, memberID, contactCard, relayURLs, preferredRelayURL
     case verifiedInPerson, requestState, introductionSent, introductionReceived, requestCreatedAt
-    case cardIssuedAt
+    case cardIssuedAt, linkedDevices
   }
 
   /// Stores written before in-person verification was recorded lack
@@ -51,12 +53,25 @@ extension PersistedContact {
     introductionReceived = try values.decodeIfPresent(Int.self, forKey: .introductionReceived)
     requestCreatedAt = try values.decodeIfPresent(TimeInterval.self, forKey: .requestCreatedAt)
     cardIssuedAt = try values.decodeIfPresent(UInt64.self, forKey: .cardIssuedAt)
+    linkedDevices = try values.decodeIfPresent([Data].self, forKey: .linkedDevices) ?? []
   }
 }
 
 struct PersistedBlockedContact: Codable {
   var id: Data
   var name: String
+  var devices: [Data] = []
+}
+
+extension PersistedBlockedContact {
+  private enum CodingKeys: String, CodingKey { case id, name, devices }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(Data.self, forKey: .id)
+    name = try values.decode(String.self, forKey: .name)
+    devices = try values.decodeIfPresent([Data].self, forKey: .devices) ?? []
+  }
 }
 
 struct PersistedState: Codable {

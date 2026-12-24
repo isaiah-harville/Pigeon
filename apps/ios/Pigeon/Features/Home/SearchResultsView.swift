@@ -45,7 +45,7 @@ struct SearchResultsView: View {
   private func destination(_ conversation: ConversationID) -> some View {
     switch conversation {
     case .direct(let id):
-      if let contact = session.contacts.first(where: { $0.id == id }) {
+      if let contact = session.knownContact(id) {
         ChatView(contact: contact)
       } else {
         RestoredChatView(conversation: conversation)

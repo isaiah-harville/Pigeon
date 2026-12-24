@@ -3,7 +3,7 @@ import Foundation
 extension SessionManager {
   func reportScreenshotTaken() {
     guard case .direct(let contactID) = presenter.activeConversation,
-      let contact = contacts.first(where: { $0.id == contactID })
+      let contact = knownContact(contactID)
     else { return }
     var event = ChatMessage(
       mine: true,

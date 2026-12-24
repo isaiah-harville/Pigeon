@@ -16,8 +16,10 @@ extension SessionManager {
     persist()
   }
 
-  func recordReaction(_ emoji: String?, to wireID: String, from contact: Contact) throws {
-    let id = ChatMessage.historyID(applicationID: wireID, sender: contact.id)
+  func recordReaction(_ emoji: String?, to wireID: String, from contact: Contact, device: Data)
+    throws
+  {
+    guard let id = messageID(wireID, in: contact, from: device) else { return }
     try change(messageID: id, wireID: wireID, contactID: contact.id) { message in
       guard !message.deletedForEveryone else { return }
       message.otherReactions = emoji.map { [ChatMessage.clampReaction($0)] } ?? []
@@ -27,7 +29,7 @@ extension SessionManager {
 
   private func sendReaction(_ emoji: String?, to message: ChatMessage, in contact: Contact) -> Bool
   {
-    guard let current = contacts.first(where: { $0.id == contact.id }),
+    guard let current = knownContact(contact.id),
       current.requestState == .none
     else { return false }
     return command { engine in

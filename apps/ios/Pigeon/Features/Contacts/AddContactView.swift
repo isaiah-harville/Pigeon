@@ -194,7 +194,7 @@ extension AddContactView {
       return
     }
     let name = card.name.isEmpty ? "Unnamed" : card.name
-    let wasAlreadyKnown = session.contacts.contains { $0.id == card.memberID }
+    let wasAlreadyKnown = session.knownContact(card.memberID) != nil
     if session.addContact(
       card, admission: verifiedInPerson ? .verifiedInPerson : .outgoingRequest)
     {

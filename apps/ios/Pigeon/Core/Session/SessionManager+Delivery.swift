@@ -26,7 +26,7 @@ extension SessionManager {
   /// Sends `message` again under its own id, so a contact who already has it
   /// keeps one copy. A copy the engine still holds is only waiting.
   func resend(_ message: ChatMessage, to contact: Contact) {
-    guard let contact = contacts.first(where: { $0.id == contact.id }),
+    guard let contact = knownContact(contact.id),
       let current = conversationStore.message(id: message.id, for: contact.id),
       canResend(current, to: contact), !current.deletedForEveryone,
       let attachments = try? current.attachments.forEngine(),
@@ -72,15 +72,17 @@ extension SessionManager {
   /// Until the contact's app answers, the engine holds their messages, which
   /// can take days and is not a failure.
   private func waitsForChat(_ contactID: Data) -> Bool {
-    engine != nil && contacts.first { $0.id == contactID }?.hasOpenChat == false
+    engine != nil && knownContact(contactID)?.hasOpenChat == false
   }
 
   func armDeliveryDeadline(messageID: UUID, contactID: Data) {
     Task { [weak self] in
       try? await Task.sleep(for: .seconds(Self.deliveryConfidenceWindow))
       guard self?.waitsForChat(contactID) == false else { return }
-      self?.conversationStore.failIfStillSending(messageID: messageID, contactID: contactID)
-      self?.persist()
+      guard let self else { return }
+      self.conversationStore.failIfStillSending(
+        messageID: messageID, contactID: self.currentChatID(contactID))
+      self.persist()
     }
   }
 

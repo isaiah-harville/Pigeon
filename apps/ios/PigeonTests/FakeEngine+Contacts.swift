@@ -40,14 +40,15 @@ nonisolated extension FakeEngine {
 
   func block(memberId: String, name: String?) throws {
     try edit { state in
-      state.blocked.append(BlockedMember(memberId: memberId, name: name ?? ""))
+      state.blocked.append(
+        BlockedMember(memberId: memberId, name: name ?? "", conversationId: memberId))
       state.contacts[memberId] = nil
       state.introductions.remove(memberId)
     }
   }
 
   func unblock(memberId: String) throws {
-    try edit { $0.blocked.removeAll { $0.memberId == memberId } }
+    try edit { $0.blocked.removeAll { [$0.memberId, $0.conversationId].contains(memberId) } }
   }
 
   func blocked() throws -> [BlockedMember] { read(\.blocked) }
@@ -90,7 +91,12 @@ nonisolated extension FakeEngine {
   }
 
   func markVerified(memberId: String) throws {
-    try edit { $0.contacts[memberId]?.trust = .verifiedInPerson }
+    try edit { state in
+      guard state.contacts[memberId] != nil else {
+        throw MessagingError.Unknown(message: "no such contact")
+      }
+      state.contacts[memberId]?.trust = .verifiedInPerson
+    }
   }
 
   func renameContact(memberId: String, name: String) throws {
