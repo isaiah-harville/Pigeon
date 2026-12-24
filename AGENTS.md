@@ -199,13 +199,13 @@ App `Core/`:
   links (`PigeonLink`), and the sender's bounded preview fetch
   (`LinkPreviewFetcher`, `LinkPreviewMetadata`, `LinkPreviewDraft`).
 
-App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`,
+App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`, `OldMessagesView`,
 `IdentityUpgradeView`), `Home/` (`ChatsListView`, `MenuView`,
 `RelaySettingsView`, `AdvancedSettingsView`, `IdentityMoveView`,
 `BlockedContactsView`), `Chat/` (`ChatView`), `Contacts/` (`AddContactView` =
 scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 `QRScanner`, `QRCode`), `Groups/` (create, settings, invite links, joining),
-`History/` (`DevicesAndHistoryView`, `RecoveryKeyView`),
+`History/` (`DevicesAndHistoryView`, `RecoveryKeyView`, `RestoreWithKeyView`, `RestoredChatView`),
 `Components/`.
 
 `crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys

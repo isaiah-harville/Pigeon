@@ -12,7 +12,7 @@ extension SessionManager {
       contacts[index].requestState == .none,
       !contacts[index].introductionSent,
       !contacts[index].introductionReceived,
-      conversationStore.messages(for: contactID).isEmpty
+      conversationStore.messages(for: contactID).allSatisfy(\.isFromElsewhere)
     else { return false }
     guard command({ try $0.makeRequest(memberId: contactID.hexEncoded) }) else { return false }
     contacts[index].requestState = .outgoing
@@ -38,13 +38,32 @@ extension SessionManager {
     let forgotten = ids.filter { id in
       engineForgets { try $0.declineRequest(memberId: id.hexEncoded) }
     }
-    for id in forgotten where clearMessages(in: .direct(id)) {
-      conversationStore.clear(contactID: id)
+    for id in forgotten where forgetRequestMessages(from: id) {
       activeConversationIDs.remove(id)
       ephemeralContactIDs.remove(id)
       localChatIDs.remove(id)
     }
     contacts.removeAll { forgotten.contains($0.id) }
+  }
+
+  /// Old messages from the user's other devices stay, on every device. Clearing
+  /// the chat would delete them everywhere.
+  private func forgetRequestMessages(from id: Data) -> Bool {
+    let messages = conversationStore.messages(for: id)
+    guard messages.contains(where: \.isFromElsewhere) else {
+      guard clearMessages(in: .direct(id)) else { return false }
+      conversationStore.clear(contactID: id)
+      return true
+    }
+    for message in messages where !message.isFromElsewhere {
+      if let kept = message.kept,
+        !deleteFromHistory(kept, noteID: message.noteID, in: .direct(id))
+      {
+        return false
+      }
+      conversationStore.remove(messageID: message.id, contactID: id)
+    }
+    return true
   }
 
   func shareRelay(_ url: URL, with contact: Contact) {

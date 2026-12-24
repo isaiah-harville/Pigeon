@@ -86,8 +86,9 @@ struct ChatDeletionConfirmation: ViewModifier {
     } message: {
       Text(
         isGroup
-          ? "Messages are removed from this iPhone. You stay in the group."
-          : "Messages are removed from this iPhone. The contact stays in your contacts.")
+          ? "Messages are removed from \(session.deletionReach). You stay in the group."
+          : "Messages are removed from \(session.deletionReach). The contact stays in your "
+            + "contacts.")
     }
   }
 

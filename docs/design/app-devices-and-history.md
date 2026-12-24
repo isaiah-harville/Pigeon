@@ -170,7 +170,17 @@ restore brings messages, people, and files. It brings no identity: the user adds
 again, and nobody is marked verified.
 
 A restored chat needs a contact to stand under. `historyContacts` gives the names and
-cards, so the app shows those chats read-only with "Add contact".
+cards, so the app shows those chats read-only with "Add contact". They stand under "Old
+Chats" in the chat list, and search finds them. Adding the contact sends a message request, and
+the old messages then stand in that chat. A group stays read-only until someone there adds the
+user again. The question is saved on the phone, so it also comes back after a crash, and iCloud
+history stays off until the user picks one of the first two answers and agrees.
+
+If someone in an old chat sends a request to the new phone, the old chat stays, whatever the
+user answers and also when the request expires. Blocking them deletes it, and says so.
+
+A restore writes a little to iCloud before it reads. If iCloud is full, the app says so, and the
+messages come once there is room.
 
 ### When something is wrong
 
@@ -183,7 +193,8 @@ cards, so the app shows those chats read-only with "Add contact".
 | `erased` | "Your history was deleted from iCloud. Upload it again, or turn this off?" | The same |
 | `busy`, `unavailable` | Nothing | Tries later |
 
-No state stops messaging.
+No state stops messaging. **Deleting a message or a chat while iCloud history is on deletes it
+from iCloud and the user's other devices too**, and the app says so before it does.
 
 ### Turning it off
 

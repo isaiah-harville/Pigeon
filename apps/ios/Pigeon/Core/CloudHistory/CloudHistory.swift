@@ -20,9 +20,13 @@ final class CloudHistory {
     var mayHoldCopy = false
     /// Another device may have emptied iCloud while this phone did not sync.
     var sendsAllAgain = false
+    /// Other devices may hold what this phone sent, and take in its deletions.
+    var wasOn = false
+    var asksForOldMessages = false
 
     mutating func become(_ mode: Mode, mayHoldCopy: Bool) {
       if mode == .off { sendsAllAgain = true }
+      if mode == .on { wasOn = true }
       (self.mode, self.mayHoldCopy, lastSynced) = (mode, mayHoldCopy, nil)
     }
   }
@@ -61,7 +65,7 @@ final class CloudHistory {
   @ObservationIgnored private(set) var client: MessagingClient?
   @ObservationIgnored private(set) weak var session: SessionManager?
   @ObservationIgnored private var file: EncryptedStore?
-  @ObservationIgnored private var gate: HistoryGate?
+  @ObservationIgnored private(set) var gate: HistoryGate?
   @ObservationIgnored private let quiet: Duration
   @ObservationIgnored private var isAskedAgain = false
   @ObservationIgnored private var isDeleting = false
@@ -90,7 +94,7 @@ final class CloudHistory {
       settings = try file.load(Settings.self) ?? Settings()
       problem = nil
     } catch {
-      settings = Settings(mayHoldCopy: true, sendsAllAgain: true)
+      settings = Settings(mayHoldCopy: true, sendsAllAgain: true, wasOn: true)
       problem = .settingNotRead
     }
   }
@@ -154,9 +158,7 @@ final class CloudHistory {
 
 extension CloudHistory {
   func turnOn() async {
-    guard
-      save({ $0.become(.on, mayHoldCopy: true) })
-    else { return }
+    guard save({ $0.become(.on, mayHoldCopy: true) }) else { return }
     problem = nil
     await sync()
   }
@@ -191,6 +193,12 @@ extension CloudHistory {
       return
     }
     await sync()
+  }
+
+  /// The engine sends everything again by itself after it emptied iCloud.
+  private func copyIsGone(_ settings: inout Settings) {
+    settings.become(.off, mayHoldCopy: false)
+    settings.sendsAllAgain = false
   }
 
   private func startAgain(_ client: MessagingClient) async throws {
@@ -295,7 +303,7 @@ extension CloudHistory {
       gate?.forgetRefusal()
       do {
         try await client.emptyHistoryStore()
-        guard mode == .deleting, save({ $0 = Settings() }) else { return }
+        guard mode == .deleting, save(copyIsGone) else { return }
         problem = nil
         files = nil
         recovery = nil
@@ -368,7 +376,7 @@ extension CloudHistory {
     gate = nil
   }
 
-  private func save(_ change: (inout Settings) -> Void) -> Bool {
+  func save(_ change: (inout Settings) -> Void) -> Bool {
     var next = settings
     change(&next)
     guard file?.save(next) == true else {

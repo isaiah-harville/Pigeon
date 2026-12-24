@@ -62,6 +62,8 @@ struct ContentView: View {
       UnlockView()
     } else if session.myName.isEmpty {
       OnboardingNameView()
+    } else if let history = session.cloudHistory, history.asksForOldMessages {
+      OldMessagesView(history: history)
     } else {
       ChatsListView()
     }

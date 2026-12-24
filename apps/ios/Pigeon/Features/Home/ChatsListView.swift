@@ -28,7 +28,7 @@ struct ChatsListView: View {
       if !searchText.isEmpty {
         SearchResultsView(query: searchText)
       } else if session.chatContacts.isEmpty && session.incomingMessageRequests.isEmpty
-        && activeGroups.isEmpty
+        && activeGroups.isEmpty && session.restoredChats.isEmpty
       {
         emptyState
       } else {
@@ -171,6 +171,7 @@ extension ChatsListView {
       PendingGroupInvitesSection()
       groupRows
       chatRows
+      RestoredChatsSection()
       ArchivedChatsRow()
     }
     .listStyle(.plain)

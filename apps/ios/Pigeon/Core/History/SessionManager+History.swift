@@ -19,6 +19,7 @@ extension SessionManager {
     for (id, entries) in contents.groups {
       groupConversations[id, default: GroupConversation(id: id)].messages = entries
     }
+    restoredNames = RestoredNames(contents)
     echoes = [:]
     for (id, entries) in contents.groups {
       for entry in entries where entry.awaitsEcho { echoes[id, default: []].insert(entry.id) }

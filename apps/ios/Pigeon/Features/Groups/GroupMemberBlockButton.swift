@@ -43,6 +43,7 @@ struct GroupMemberBlockConfirmation: ViewModifier {
   func body(content: Content) -> some View {
     content.blockConfirmation(
       name: member.map(session.groupMemberName) ?? "",
+      deletesFrom: session.deletionReach,
       isPresented: Binding(get: { member != nil }, set: { if !$0 { member = nil } })
     ) {
       if let member { session.blockGroupMember(member) }

@@ -14,7 +14,9 @@ struct ChatContactActions: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(isPresented: $showInfo) { ContactInfoView(contact: contact) }
-      .blockConfirmation(name: contact.displayName, isPresented: $confirmBlock) {
+      .blockConfirmation(
+        name: contact.displayName, deletesFrom: session.deletionReach, isPresented: $confirmBlock
+      ) {
         session.blockContact(contact)
       }
       .onChange(of: isStillContact) { _, stillContact in

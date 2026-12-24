@@ -24,6 +24,13 @@ extension SessionManager {
         })
     }
     return grouped + direct
+      + restoredChats.map { chat in
+        MessageSearch.Chat(
+          id: chat.conversation, name: chat.name,
+          messages: restoredLines(in: chat.conversation).filter { !$0.isDeleted }.map { line in
+            MessageSearch.Message(id: line.id, text: line.text, date: line.date, mine: line.mine)
+          })
+      }
   }
 
   func searchChats(_ query: String) -> MessageSearch.Results {
@@ -32,8 +39,9 @@ extension SessionManager {
 
   func conversationName(_ conversation: ConversationID) -> String {
     switch conversation {
-    case .direct(let id): contacts.first { $0.id == id }?.displayName ?? "Chat"
-    case .group(let id): groups.first { $0.groupID == id }?.name ?? "Group"
+    case .direct(let id): contacts.first { $0.id == id }?.displayName ?? restoredName(of: id)
+    case .group(let id):
+      groups.first { $0.groupID == id }?.name ?? restoredNames.groups[id] ?? "Group"
     }
   }
 }

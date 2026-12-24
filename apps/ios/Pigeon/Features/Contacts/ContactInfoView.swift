@@ -36,7 +36,9 @@ struct ContactInfoView: View {
         isVerified: session.isVerifiedInPerson(contact)
       ) { session.markVerifiedInPerson(contact) }
     }
-    .blockConfirmation(name: contact.displayName, isPresented: $confirmBlock) {
+    .blockConfirmation(
+      name: contact.displayName, deletesFrom: session.deletionReach, isPresented: $confirmBlock
+    ) {
       session.blockContact(contact)
       dismiss()
     }
@@ -51,7 +53,8 @@ struct ContactInfoView: View {
           .foregroundStyle(.red)
       }
     } footer: {
-      Text(BlockConfirmation.consequence(name: contact.displayName))
+      Text(BlockConfirmation.consequence(
+        name: contact.displayName, deletesFrom: session.deletionReach))
     }
   }
 

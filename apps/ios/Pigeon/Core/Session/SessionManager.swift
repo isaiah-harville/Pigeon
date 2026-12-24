@@ -59,6 +59,8 @@ final class SessionManager {
     CloudHistory(cloud, quiet: .seconds(5))
   }
 
+  var restoredNames = RestoredNames()
+
   @ObservationIgnored var coreIdentityProvider: CoreIdentityProvider?
   @ObservationIgnored var makeCoreIdentityProvider: (IdentityManager) -> CoreIdentityProvider =
     { identity in CoreIdentityProvider(rootIdentity: identity) }

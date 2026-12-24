@@ -37,8 +37,11 @@ struct ChatView: View {
       .toolbar { chatToolbar }
       .modifier(ChatContactActions(
         contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock))
-      .deleteForMeConfirmation(isPresented: Binding(
-        get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })) {
+      .deleteForMeConfirmation(
+        from: session.deletionReach,
+        isPresented: Binding(
+          get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })
+      ) {
         if let messageToDelete { session.deleteForMe(messageToDelete, in: contact) }
       }
       .deleteForEveryoneConfirmation(isPresented: Binding(

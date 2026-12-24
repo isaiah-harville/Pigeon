@@ -59,7 +59,9 @@ final class CloudHistoryStoppingTests: CloudHistoryTestCase {
 
     try await iCloud(old).deleteCopy()
 
-    XCTAssertEqual(try iCloud(old).settings, CloudHistory.Settings())
+    XCTAssertEqual(try iCloud(old).mode, .off)
+    XCTAssertFalse(try iCloud(old).settings.mayHoldCopy)
+    XCTAssertFalse(try iCloud(old).settings.sendsAllAgain)
     let isEmpty = await cloud.isEmpty
     XCTAssertTrue(isEmpty)
     try await iCloud(new).sync()

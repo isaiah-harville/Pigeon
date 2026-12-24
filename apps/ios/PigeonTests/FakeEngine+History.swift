@@ -67,8 +67,8 @@ nonisolated extension FakeEngine {
   }
   func findHistoryBackup(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func historyCodes() throws -> [HistoryCode] { throw historyIsOff }
-  func historyContacts() throws -> [HistoryContact] { throw historyIsOff }
-  func historyGroupName(groupId _: String) throws -> String? { throw historyIsOff }
+  func historyContacts() throws -> [HistoryContact] { try history { _ in [] } }
+  func historyGroupName(groupId _: String) throws -> String? { try history { _ in nil } }
   func historyReadUpToMs(conversation _: HistoryConversation) throws -> Int64? {
     throw historyIsOff
   }

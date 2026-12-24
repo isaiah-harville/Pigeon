@@ -47,9 +47,15 @@ struct SearchResultsView: View {
     case .direct(let id):
       if let contact = session.contacts.first(where: { $0.id == id }) {
         ChatView(contact: contact)
+      } else {
+        RestoredChatView(conversation: conversation)
       }
     case .group(let id):
-      GroupChatView(groupID: id)
+      if session.groups.contains(where: { $0.groupID == id }) {
+        GroupChatView(groupID: id)
+      } else {
+        RestoredChatView(conversation: conversation)
+      }
     }
   }
 

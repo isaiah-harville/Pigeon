@@ -57,8 +57,11 @@ struct GroupChatView: View {
       }
       composer
     }
-    .deleteForMeConfirmation(isPresented: Binding(
-      get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })) {
+    .deleteForMeConfirmation(
+      from: session.deletionReach,
+      isPresented: Binding(
+        get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })
+    ) {
       if let entryToDelete { session.deleteGroupMessageForMe(entryToDelete.id, in: groupID) }
     }
     .deleteForEveryoneConfirmation(isPresented: Binding(

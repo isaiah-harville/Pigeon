@@ -54,6 +54,9 @@ struct RecoveryKeyView: View {
         }
       }
       if let note = Self.note(recovery) { ProblemText(note) }
+      if case .replacedElsewhere = recovery.phase {
+        NavigationLink("Enter the New Key") { RestoreWithKeyView(history: history) }
+      }
       if let failure { ProblemText(failure) }
     }
   }
@@ -88,7 +91,7 @@ struct RecoveryKeyView: View {
         + "works, and a new one does not."
     }
     switch recovery.phase {
-    case .replacedElsewhere: return "You made a new recovery key on another device."
+    case .replacedElsewhere: return "You made a new recovery key on another device. Enter it here."
     case .turnedOffElsewhere: return "You turned off the recovery key on another device."
     case .off, .on: break
     }

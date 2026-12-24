@@ -32,9 +32,7 @@ struct OnboardingNameView: View {
 
       relayDisclosure
 
-      Button {
-        session.setMyName(trimmed)
-      } label: {
+      Button(action: finish) {
         Text("Continue").frame(maxWidth: .infinity)
       }
       .buttonStyle(.borderedProminent)
@@ -42,6 +40,11 @@ struct OnboardingNameView: View {
       .padding(.horizontal, 40)
       Spacer()
     }
+  }
+
+  private func finish() {
+    session.cloudHistory?.askForOldMessages()
+    session.setMyName(trimmed)
   }
 
   private var relayDisclosure: some View {

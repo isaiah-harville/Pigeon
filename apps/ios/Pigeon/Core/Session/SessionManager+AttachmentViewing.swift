@@ -67,7 +67,7 @@ extension SessionManager {
     if photo.mine { return "You" }
     switch photo.location {
     case .direct(let contactID, _):
-      return contacts.first { $0.id == contactID }?.displayName ?? "Pigeon"
+      return conversationName(.direct(contactID))
     case .group:
       return photo.sender.map(groupMemberName) ?? "Pigeon"
     }

@@ -35,9 +35,7 @@ struct ContactsListView: View {
           Button("Remove", role: .destructive) { removalFailed = !session.removeContact(contact) }
           Button("Cancel", role: .cancel) {}
         } message: { contact in
-          Text(
-            "This deletes your conversation and forgets \(contact.displayName). "
-              + "You'll need to scan their QR code again to reach them.")
+          Text(removalConsequence(contact))
         }
         .alert("Contact Not Removed", isPresented: $removalFailed) {
           Button("OK", role: .cancel) {}
@@ -45,6 +43,11 @@ struct ContactsListView: View {
           Text("Pigeon could not finish removing this contact. Try again.")
         }
     }
+  }
+
+  private func removalConsequence(_ contact: Contact) -> String {
+    "This forgets \(contact.displayName) and deletes your conversation from "
+      + "\(session.deletionReach). You'll need to scan their QR code again to reach them."
   }
 
   private func openAddedChat() {

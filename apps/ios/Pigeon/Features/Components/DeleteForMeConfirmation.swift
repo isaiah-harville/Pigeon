@@ -1,15 +1,15 @@
 import SwiftUI
 
 extension View {
-  /// Asks before deleting a message from this device only.
+  /// Asks before deleting a message from the user's own `devices` only.
   func deleteForMeConfirmation(
-    isPresented: Binding<Bool>, onDelete: @escaping () -> Void
+    from devices: String, isPresented: Binding<Bool>, onDelete: @escaping () -> Void
   ) -> some View {
     confirmationDialog("Delete for Me?", isPresented: isPresented, titleVisibility: .visible) {
       Button("Delete for Me", role: .destructive, action: onDelete)
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("This removes the message from this iPhone. Others in the chat keep their copy.")
+      Text("This removes the message from \(devices). Others in the chat keep their copy.")
     }
   }
 
