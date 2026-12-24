@@ -22,6 +22,12 @@ final class ConversationStore {
     conversations[contactID]?.contains { $0.id == messageID } ?? false
   }
 
+  /// Whether this message goes to disk. What is said in an ephemeral chat
+  /// never does, also after the chat stops being one.
+  func isSaved(messageID: UUID, contactID: Data) -> Bool {
+    persistedConversations[contactID]?.contains { $0.id == messageID } ?? false
+  }
+
   func pending(for contactID: Data) -> [ChatMessage] {
     (conversations[contactID] ?? []).filter { $0.mine && $0.pending }
   }
@@ -36,13 +42,9 @@ final class ConversationStore {
     }?.key
   }
 
-  func personalReaction(messageID: UUID, for contactID: Data) -> String? {
-    conversations[contactID]?.first { $0.id == messageID }?.personalReaction
-  }
-
   func record(_ message: ChatMessage, for contactID: Data, ephemeral: Bool) {
     conversations[contactID, default: []].append(message)
-    if !ephemeral || message.transientOutbox {
+    if !ephemeral {
       persistedConversations[contactID, default: []].append(message)
     }
   }
@@ -59,9 +61,6 @@ final class ConversationStore {
 
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {
     mutate(messageID: messageID, contactID: contactID) { $0.delivery = status }
-    if status == .delivered || status == .expired {
-      removeTransientOutbox(messageID: messageID, contactID: contactID)
-    }
   }
 
   func failIfStillSending(messageID: UUID, contactID: Data) {
@@ -120,30 +119,17 @@ final class ConversationStore {
     Set(conversations.values.joined().flatMap { $0.attachments.map(\.id) })
   }
 
-  func setReaction(_ emoji: String?, personal: Bool, messageID: UUID, contactID: Data) {
+  /// Changes what a message says when history did not.
+  func changeUnheld(messageID: UUID, contactID: Data, _ edit: (inout ChatMessage) -> Void) {
     mutate(messageID: messageID, contactID: contactID) { message in
-      guard !message.deletedForEveryone else { return }
-      if personal {
-        message.personalReaction = emoji
-      } else {
-        message.otherReactions = emoji.map { [$0] } ?? []
-      }
+      edit(&message)
+      message.kept?.differs = true
     }
-  }
-
-  func message(_ messageID: UUID, contactID: Data) -> ChatMessage? {
-    conversations[contactID]?.first { $0.id == messageID }
   }
 
   func mutate(messageID: UUID, contactID: Data, _ edit: (inout ChatMessage) -> Void) {
     Self.apply(edit, to: &conversations, messageID: messageID, contactID: contactID)
     Self.apply(edit, to: &persistedConversations, messageID: messageID, contactID: contactID)
-  }
-
-  private func removeTransientOutbox(messageID: UUID, contactID: Data) {
-    guard var messages = persistedConversations[contactID] else { return }
-    messages.removeAll { $0.id == messageID && $0.transientOutbox }
-    persistedConversations[contactID] = messages.isEmpty ? nil : messages
   }
 
   private static func apply(

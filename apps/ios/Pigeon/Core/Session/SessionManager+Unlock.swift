@@ -10,9 +10,14 @@ extension SessionManager {
     isIdentityMoveFrozen = try makeSourceMoveJournal().requiresSourceFreeze(identity: identity)
     mediaStore = store.mediaStore()
     attachedStore = store
+    history = nil
     restoreLoadedState(try persistence.attach(store))
-    failInterruptedUploads()
-    if !isIdentityMoveFrozen { try await startEngine() }
+    if isIdentityMoveFrozen {
+      if persistence.messagesMoved { try await openHistoryAlone(in: store) }
+      failInterruptedUploads()
+    } else {
+      try await startEngine()
+    }
     isUnlocked = true
     if !isIdentityMoveFrozen { engineDidStart() }
   }
@@ -20,13 +25,66 @@ extension SessionManager {
   private func startEngine() async throws {
     guard let attachedStore else { throw SessionPersistenceError.unreadableStore }
     RelaySettings.removeSignIns()
+    releaseEngine()
+    let moves = !persistence.messagesMoved
+    isMovingToEngine = moves && hasMessages
+    defer { isMovingToEngine = false }
+    if isMovingToEngine { await Task.yield() }
+    if moves { try forgetUnfinishedMove(in: attachedStore) }
     let opened = try await openEngine(self, attachedStore)
-    engine = opened
     do {
       if try opened.isExported() { try opened.cancelExport() }
+      try await openHistory(of: opened, moves: moves)
+      engine = opened
+      failInterruptedUploads()
       try catchUp(opened)
     } catch {
+      opened.close()
       releaseEngine()
+      throw error
+    }
+  }
+
+  private var hasMessages: Bool {
+    !conversationStore.conversations.isEmpty
+      || groupConversations.values.contains { !$0.messages.isEmpty }
+  }
+
+  /// The store still has every message, so what an attempt that was cut short
+  /// left in the client's history goes, and the move starts again. A save that
+  /// was cut short may already be the one that ends the move.
+  private func forgetUnfinishedMove(in store: EncryptedStore) throws {
+    guard let directory = store.engineDirectory else {
+      throw EncryptedStoreError.locationUnavailable
+    }
+    guard persistence.transactionIsClear() else { throw SessionPersistenceError.unreadableStore }
+    try eraseMessageHistory(storageDir: directory.path)
+  }
+
+  /// Turns on the client's history on this phone and shows what it holds. The
+  /// save at the end of a move is what ends it: until then the store has every
+  /// message, and after it the store has none.
+  private func openHistory(of opened: any MessagingClientProtocol, moves: Bool) async throws {
+    let move = moves ? HistoryMove(self) : nil
+    let contents = try await Task.detached(priority: .userInitiated) { [names = contactNames] in
+      try opened.useHistory(option: .thisDevice)
+      return try move?.run(on: opened) ?? ChatHistory.read(from: opened, names: names)
+    }.value
+    let history = ChatHistory(engine: opened)
+    try history.follow(contents)
+    self.history = history
+    show(contents)
+    try history.setEphemeral(ephemeralContactIDs)
+    guard !moves || persist() else { throw SessionPersistenceError.unreadableStore }
+  }
+
+  /// A phone whose identity moved away shows its chats and never connects.
+  private func openHistoryAlone(in store: EncryptedStore) async throws {
+    let opened = try await openEngine(self, store)
+    do {
+      try await openHistory(of: opened, moves: false)
+    } catch {
+      opened.close()
       throw error
     }
   }
@@ -74,12 +132,15 @@ extension SessionManager {
   }
 
   /// Ends the engine and every use of it. The vault can then be opened again.
+  /// What is shown stays under `history` until another engine opens, so a save
+  /// that changes no message still lands and any other fails.
   func releaseEngine() {
     engineUpdates?.cancel()
     engineUpdates = nil
     connections = nil
     engine?.close()
     engine = nil
+    history?.engine.close()
     relayStatuses = []
   }
 

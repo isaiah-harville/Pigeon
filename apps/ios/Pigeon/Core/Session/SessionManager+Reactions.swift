@@ -4,32 +4,35 @@ import PigeonClientSDK
 extension SessionManager {
 
   func toggleReaction(_ emoji: String, for message: ChatMessage, in contact: Contact) {
-    let current = conversationStore.personalReaction(messageID: message.id, for: contact.id)
-    let reaction = current == emoji ? nil : emoji
-    setReaction(reaction, messageID: message.id, contactID: contact.id, fromMe: true)
-    sendReaction(reaction, messageID: message.id, to: contact)
-  }
-
-  func applyReaction(_ emoji: String?, messageID: UUID, from contact: Contact) {
-    setReaction(emoji, messageID: messageID, contactID: contact.id, fromMe: false)
-  }
-
-  private func sendReaction(_ emoji: String?, messageID: UUID, to contact: Contact) {
-    guard let current = contacts.first(where: { $0.id == contact.id }),
-      current.requestState == .none
-    else { return }
-    command { engine in
-      _ = try engine.sendReaction(
-        memberId: current.id.hexEncoded, messageId: messageID.uuidString, reaction: emoji)
+    guard let current = conversationStore.message(id: message.id, for: contact.id) else { return }
+    let reaction = current.personalReaction == emoji ? nil : emoji
+    if sendReaction(reaction, to: current, in: contact), current.kept?.differs == false {
+      adopt(messageID: message.id, contactID: contact.id)
+    } else {
+      conversationStore.changeUnheld(messageID: message.id, contactID: contact.id) { message in
+        if !message.deletedForEveryone { message.personalReaction = reaction }
+      }
     }
-  }
-
-  private func setReaction(
-    _ emoji: String?, messageID: UUID, contactID: Data, fromMe: Bool
-  ) {
-    conversationStore.setReaction(
-      emoji, personal: fromMe, messageID: messageID, contactID: contactID)
     persist()
   }
 
+  func recordReaction(_ emoji: String?, to wireID: String, from contact: Contact) throws {
+    let id = ChatMessage.historyID(applicationID: wireID, sender: contact.id)
+    try change(messageID: id, wireID: wireID, contactID: contact.id) { message in
+      guard !message.deletedForEveryone else { return }
+      message.otherReactions = emoji.map { [ChatMessage.clampReaction($0)] } ?? []
+    }
+    guard persist() else { throw HistoryError.saveFailed }
+  }
+
+  private func sendReaction(_ emoji: String?, to message: ChatMessage, in contact: Contact) -> Bool
+  {
+    guard let current = contacts.first(where: { $0.id == contact.id }),
+      current.requestState == .none
+    else { return false }
+    return command { engine in
+      _ = try engine.sendReaction(
+        memberId: current.id.hexEncoded, messageId: message.wireID, reaction: emoji)
+    }
+  }
 }

@@ -62,7 +62,10 @@ struct PersistedBlockedContact: Codable {
 struct PersistedState: Codable {
   var contacts: [PersistedContact] = []
   var conversations: [String: [ChatMessage]] = [:]
-  var groupConversations: [String: GroupConversation] = [:]
+  var groupConversations: [String: PersistedGroup] = [:]
+  /// Messages are in the client's history, and `conversations` holds only
+  /// chats that have no contact to stand under.
+  var messagesMoved = false
   var ephemeralContactIDs: [String] = []
   /// Chats a version up to 2.4 kept off relays, until they are moved to them.
   var bluetoothContactIDs: [String] = []
@@ -82,15 +85,24 @@ extension PersistedState {
   private enum CodingKeys: String, CodingKey {
     case contacts, conversations, groupConversations, ephemeralContactIDs, bluetoothContactIDs
     case activeConversationIDs, blockedContacts, myName, conversationSettings
+    case strayConversations
   }
+
+  /// Stands where versions up to 2.6 expect the messages, so that they refuse
+  /// the store instead of showing empty chats.
+  private static let movedMarker = "in the client's history"
 
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     contacts = try values.decodeIfPresent([PersistedContact].self, forKey: .contacts) ?? []
+    messagesMoved =
+      (try? values.decode(String.self, forKey: .conversations)) == Self.movedMarker
     conversations =
-      try values.decodeIfPresent([String: [ChatMessage]].self, forKey: .conversations) ?? [:]
+      try values.decodeIfPresent(
+        [String: [ChatMessage]].self,
+        forKey: messagesMoved ? .strayConversations : .conversations) ?? [:]
     groupConversations =
-      try values.decodeIfPresent([String: GroupConversation].self, forKey: .groupConversations)
+      try values.decodeIfPresent([String: PersistedGroup].self, forKey: .groupConversations)
       ?? [:]
     ephemeralContactIDs =
       try values.decodeIfPresent([String].self, forKey: .ephemeralContactIDs) ?? []
@@ -103,6 +115,24 @@ extension PersistedState {
     myName = try values.decodeIfPresent(String.self, forKey: .myName) ?? ""
     conversationSettings = try values.decodeIfPresent(
       PersistedConversationSettings.self, forKey: .conversationSettings)
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(contacts, forKey: .contacts)
+    if messagesMoved {
+      try values.encode(Self.movedMarker, forKey: .conversations)
+      if !conversations.isEmpty { try values.encode(conversations, forKey: .strayConversations) }
+    } else {
+      try values.encode(conversations, forKey: .conversations)
+    }
+    try values.encode(groupConversations, forKey: .groupConversations)
+    try values.encode(ephemeralContactIDs, forKey: .ephemeralContactIDs)
+    try values.encode(bluetoothContactIDs, forKey: .bluetoothContactIDs)
+    try values.encode(activeConversationIDs, forKey: .activeConversationIDs)
+    try values.encode(blockedContacts, forKey: .blockedContacts)
+    try values.encode(myName, forKey: .myName)
+    try values.encodeIfPresent(conversationSettings, forKey: .conversationSettings)
   }
 }
 

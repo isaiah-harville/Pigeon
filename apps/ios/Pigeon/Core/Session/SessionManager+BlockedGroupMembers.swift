@@ -19,7 +19,7 @@ extension SessionManager {
   }
 
   func groupPhotos(in groupID: Data) -> [ChatPhoto] {
-    let shown = groupConversations[groupID]?.visibleMessages.filter { !isFromBlockedMember($0) }
+    let shown = groupConversations[groupID]?.messages.filter { !isFromBlockedMember($0) }
     return ChatPhotos.group(shown ?? [], groupID: groupID)
   }
 

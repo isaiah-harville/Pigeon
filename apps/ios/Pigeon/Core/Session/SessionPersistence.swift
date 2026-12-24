@@ -5,6 +5,8 @@ import PigeonFFI
 
 enum SessionPersistenceError: Error {
   case unreadableStore
+  /// The client's history did not give back every message it was handed.
+  case incompleteMove
 }
 
 @MainActor
@@ -33,9 +35,11 @@ final class SessionPersistence {
     /// Contacts stored before post-quantum Pigeon. They have no member id, so
     /// they cannot be carried forward; the person must share their card again.
     var droppedLegacyContactCount: Int
+    /// The messages are in the client's history, not in `conversations`.
+    var messagesMoved = false
   }
 
-  struct Snapshot {
+  struct Snapshot: Equatable {
     var contacts: [Contact]
     var conversations: [Data: [ChatMessage]]
     var groupConversations: [Data: GroupConversation] = [:]
@@ -45,7 +49,18 @@ final class SessionPersistence {
     var blockedContacts: [BlockedContact] = []
     var myName: String
     var conversationSettings = ConversationSettingsBook()
+    /// The messages are in the client's history, and this has none.
+    var messagesMoved = false
   }
+
+  /// Whether the store on disk leaves the messages to the client's history. It
+  /// never goes back.
+  private(set) var messagesMoved = false
+  /// Chats of contacts from before post-quantum Pigeon. Nothing shows them.
+  private(set) var strays: [String: [ChatMessage]] = [:]
+  /// What the user cleared from groups in an app up to 2.6.
+  private(set) var clearedGroupMessages: [HistoryMessageRef] = []
+  private var saved: Snapshot?
 
   func attach(_ store: EncryptedStore) throws -> Loaded {
     let transactionStore = store.companion(suffix: Self.transactionSuffix)
@@ -61,10 +76,16 @@ final class SessionPersistence {
       throw SessionPersistenceError.unreadableStore
     }
     let contacts = try Self.decodeContacts(bulk.contacts)
+    let groups = try Self.decodeGroupConversations(bulk.groupConversations)
+    var conversations = try Self.decodeConversations(bulk.conversations)
+    strays = [:]
+    for id in conversations.keys where id.count != HistoryMessageRef.memberIDBytes {
+      strays[id.base64EncodedString()] = conversations.removeValue(forKey: id)
+    }
     let loaded = try Loaded(
       contacts: contacts,
-      conversations: Self.decodeConversations(bulk.conversations),
-      groupConversations: try Self.decodeGroupConversations(bulk.groupConversations),
+      conversations: conversations,
+      groupConversations: groups.mapValues(\.group),
       ephemeralContactIDs: Self.decodeIDs(bulk.ephemeralContactIDs),
       localChatIDs: Self.decodeIDs(bulk.bluetoothContactIDs),
       activeConversationIDs: Self.decodeIDs(bulk.activeConversationIDs),
@@ -73,11 +94,24 @@ final class SessionPersistence {
       },
       myName: bulk.myName,
       conversationSettings: try bulk.conversationSettings.map(Self.decodeConversationSettings),
-      droppedLegacyContactCount: bulk.contacts.count - contacts.count)
+      droppedLegacyContactCount: bulk.contacts.count - contacts.count,
+      messagesMoved: bulk.messagesMoved)
+    clearedGroupMessages = Self.cleared(from: groups)
+    messagesMoved = bulk.messagesMoved
+    saved = nil
     store.companion(suffix: Self.retiredCryptoSuffix).wipe()
     self.store = store
     self.transactionStore = transactionStore
     return loaded
+  }
+
+  private static func cleared(from groups: [Data: PersistedGroup]) -> [HistoryMessageRef] {
+    groups.flatMap { id, persisted in
+      persisted.cleared.compactMap { entry in
+        guard case .deleted = entry.content else { return nil }
+        return entry.sender.map { HistoryMessageRef.group(id, entry.id, from: $0) }
+      }
+    }
   }
 
   func exportIdentityMoveState() throws -> PersistedState {
@@ -139,11 +173,11 @@ final class SessionPersistence {
   }
 
   private static func decodeGroupConversations(
-    _ stored: [String: GroupConversation]
-  ) throws -> [Data: GroupConversation] {
-    var loaded: [Data: GroupConversation] = [:]
+    _ stored: [String: PersistedGroup]
+  ) throws -> [Data: PersistedGroup] {
+    var loaded: [Data: PersistedGroup] = [:]
     for (key, conversation) in stored {
-      guard let id = Data(base64Encoded: key), id == conversation.id else {
+      guard let id = Data(base64Encoded: key), id == conversation.group.id else {
         throw SessionPersistenceError.unreadableStore
       }
       loaded[id] = conversation
@@ -198,6 +232,7 @@ extension SessionPersistence {
       transactionStore: transactionStore,
       coreStore: store.companion(suffix: CoreCheckpointStore.companionSuffix))
     if wiped {
+      saved = nil
       self.store = nil
       self.transactionStore = nil
     }
@@ -236,17 +271,33 @@ extension SessionPersistence {
   /// the store changes and is removed only after the store lands.
   @discardableResult
   func save(_ snapshot: Snapshot) -> Bool {
-    guard let store, let transactionStore, transactionIsClear() else { return false }
-    var conversationsByKey: [String: [ChatMessage]] = [:]
+    guard snapshot != saved else { return true }
+    guard let store, let transactionStore, transactionIsClear(),
+      snapshot.messagesMoved || !messagesMoved
+    else { return false }
+    saved = nil
+    guard let bulk = bulk(of: snapshot) else { return false }
+    guard transactionStore.save(PersistedStateTransaction(bulk: bulk)) else {
+      return false
+    }
+    guard store.save(bulk) else { return false }
+    messagesMoved = snapshot.messagesMoved
+    guard transactionStore.wipe() else { return false }
+    saved = snapshot
+    return true
+  }
+
+  private func bulk(of snapshot: Snapshot) -> PersistedState? {
+    var conversationsByKey = strays
     for (id, messages) in snapshot.conversations {
       conversationsByKey[id.base64EncodedString()] = messages
     }
-    var groupConversationsByKey: [String: GroupConversation] = [:]
+    var groupConversationsByKey: [String: PersistedGroup] = [:]
     for (id, conversation) in snapshot.groupConversations {
-      guard id == conversation.id else { return false }
-      groupConversationsByKey[id.base64EncodedString()] = conversation
+      guard id == conversation.id else { return nil }
+      groupConversationsByKey[id.base64EncodedString()] = PersistedGroup(conversation)
     }
-    let bulk = PersistedState(
+    var bulk = PersistedState(
       contacts: snapshot.contacts.map(Self.encodeContact),
       conversations: conversationsByKey,
       groupConversations: groupConversationsByKey,
@@ -261,14 +312,12 @@ extension SessionPersistence {
         uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
           (id.storageKey, settings)
         })))
-    guard transactionStore.save(PersistedStateTransaction(bulk: bulk)) else {
-      return false
-    }
-    guard store.save(bulk) else { return false }
-    return transactionStore.wipe()
+    bulk.messagesMoved = snapshot.messagesMoved
+    return bulk
   }
 
-  private func transactionIsClear() -> Bool {
+  /// Whether no save was cut short. The next `attach` finishes one that was.
+  func transactionIsClear() -> Bool {
     guard let transactionStore else { return false }
     do {
       return try transactionStore.load(PersistedStateTransaction.self) == nil

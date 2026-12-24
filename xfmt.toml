@@ -133,7 +133,7 @@ git grep --untracked -nP -e '(?i:synchronizable)' \
 
 [[check]]
 name = "app-stays-off-icloud"
-message = "Leave iCloud to sdks/swift/Sources/PigeonCloudHistory. The Pigeon app keeps its own history (docs/design/multi-device-history.md)."
+message = "Leave iCloud to sdks/swift/Sources/PigeonCloudHistory. The Pigeon app keeps its history on this device, with `useHistory(option: .thisDevice)` (docs/design/app-devices-and-history.md)."
 paths = [
   "/apps/ios/**/*.swift",
   "/apps/ios/**/*.pbxproj",
@@ -142,7 +142,7 @@ paths = [
 ]
 run = """
 git grep --untracked -nE \
-  'CloudKit|PigeonCloudHistory|icloud-|\\.useHistory|\\.useSharedHistory' -- \
+  'CloudKit|PigeonCloudHistory|icloud-|\\.useHistory\\(($|[^o]|option: ([^.]|\\.[^t]))|\\.use(Shared|BackedUp)History' -- \
   'apps/ios/*.swift' 'apps/ios/*.pbxproj' 'apps/ios/*.entitlements' 'sdks/swift/Sources/*.swift' \
   ':!sdks/swift/Sources/PigeonCloudHistory/' \
   ':!sdks/swift/Sources/PigeonClientSDK/HistoryStore.swift'

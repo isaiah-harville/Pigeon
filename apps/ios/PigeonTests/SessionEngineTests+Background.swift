@@ -131,19 +131,14 @@ extension SessionEngineTests {
   }
 
   func testAMoveThatFailsBeforeItFreezesLetsTheExtensionRunAgain() async throws {
-    var failing = false
-    let fixture = try makeLocked(io: EncryptedStoreIO(
-      write: { data, url, options in
-        if failing { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: url, options: options)
-      }, remove: { try FileManager.default.removeItem(at: $0) }))
+    let fixture = try makeLocked()
     let background = RecordingBackground()
     fixture.manager.background = background
     try await fixture.manager.attachStore(fixture.store)
     await fixture.bus.settle()
     let contact = try await addPeer("Bob", to: fixture)
     fixture.state.events = [message("cannot be saved", from: contact)]
-    failing = true
+    fixture.engine.historyFails = true
     do {
       _ = try await fixture.manager.prepareIdentityMoveArchive(transferID: UUID())
       XCTFail("the message would be lost")

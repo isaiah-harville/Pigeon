@@ -101,8 +101,9 @@ deleted; do not reintroduce it.
   A second library in the package, `PigeonCloudHistory`, keeps sealed history in the
   user's private CloudKit database (`CloudHistoryStore`) under keys in iCloud Keychain
   (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. The
-  Pigeon app must not
-  ([old messages on a new device](docs/design/multi-device-history.md)).
+  Pigeon app keeps its history on the device, and `app-stays-off-icloud` in `xfmt.toml`
+  refuses more until iCloud history ships
+  ([plan](docs/design/app-devices-and-history.md)).
 - `crates/pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
   every 1:1 relay item: the packet and the recipient-addressed session envelope.
   It carries opaque ciphertext and performs no cryptography, so every client
@@ -156,14 +157,19 @@ App `Core/`:
   classical-identity upgrade (`IdentityUpgradeFlow`), the device move over
   ML-KEM-768 (`IdentityMove*`), and `SafetyNumber` (from member ids).
 - `Core/Session/` — `SessionManager` (`@MainActor @Observable`) is the central
-  coordinator: it sends the user's commands to the engine, records the engine's
-  events in the app's history, and shows contacts, groups, and conversations. It is split
+  coordinator: it sends the user's commands to the engine, saves what the engine's
+  events change, and shows contacts, groups, and conversations. It is split
   across `SessionManager.swift` and its `SessionManager+*.swift` extensions
   (unlocking, engine events, messaging, contacts, message requests, groups,
   relays, background delivery, reactions, and `+UI.swift` UI passthroughs).
   History records `DirectChatEvent` and `GroupChatEvent` (`ChatEvent.swift`), which
   the app owns, and names every person by member id. An event is saved before the
   engine gets its `ack`, and an event id seen before changes nothing.
+- `Core/History/` — the app's messages in the SDK's history, on this device only.
+  `ChatHistory` reads and writes it, and a note (`RowNote`) holds what only this phone
+  knows of a message, such as its delivery. For a message that history holds, the app
+  shows what history says and applies no rule of its own. `HistoryMove` moves the
+  messages of versions before 2.7.0, once, at an unlock.
 - `Core/Engine/` — the one place that opens `MessagingClient` (`EngineLauncher`,
   `EngineVault`), maps its events (`EngineEvent`), turns its connections on and
   off (`EngineConnections`), and drains mail in the background
@@ -178,7 +184,8 @@ App `Core/`:
   relay fails and what the user can do). The SDK owns the connections. Only the
   import reads `DroppedRelays` and `PushRegistrations`, which versions before
   2.6.0 stored.
-- `Core/Storage/` — `Vault` and `EncryptedStore` (encrypted local persistence).
+- `Core/Storage/` — `Vault` and `EncryptedStore` (sealed contacts and settings) and
+  `MediaStore` (sealed attachments).
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
 - `Core/Diagnostics/` — `DiagnosticEvent`.
@@ -206,7 +213,7 @@ schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Be
 under `crates/pigeon-core/tests/`.
 
 `apps/ios/PigeonFFI/Sources/PigeonFFI/`: `PigeonCoreClient.swift` (the core
-that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
+that versions before 2.6.0 drove),
 `PigeonContactCard.swift`, `PigeonAttachment.swift`; `Generated/`
 (protobuf bindings — gitignored build output).
 

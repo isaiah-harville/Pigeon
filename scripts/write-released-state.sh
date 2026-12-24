@@ -20,8 +20,19 @@ if [[ -d Pigeon/PigeonTests ]]; then
   cp "$writer" Pigeon/PigeonTests/
   bash pigeon-ffi/build-xcframework.sh
 else
+  if [[ -d apps/ios/Pigeon/Core/Engine ]]; then
+    engine=(-e 's/relay?\.linkState/relayLinkState/'
+      -e 's/try launch(/try await launch(/' -e 's/try a\.attachStore/try await a.attachStore/'
+      -e 's/= SessionManager($/= liveSession(/'
+      -e 's/InMemoryKeyStore(seed: seed)))$/InMemoryKeyStore(seed: seed)), scopedKeySeed: seed)/'
+      -e 's/a\.pairwiseRelay\.disconnect()/await setOnline(false, a)/'
+      -e '/a\.relay?\.setEnabled/d' -e '/a\.group.*Relay\.disconnect/d'
+      -e 's/^    alice = nil$/    a.releaseEngine()/')
+  else
+    engine=(-e 's/a\.pairwiseRelay\./a.pairwiseRelay?./')
+  fi
   sed -e '/setChatUsesBluetooth/d' -e 's/memberIdentities/members/' \
-    -e 's/PigeonGroupState/ChatGroup/' -e 's/a\.pairwiseRelay\./a.pairwiseRelay?./' \
+    -e 's/PigeonGroupState/ChatGroup/' "${engine[@]}" \
     "$writer" >"apps/ios/PigeonTests/$(basename "$writer")"
   bash crates/pigeon-ffi/build-xcframework.sh
 fi
@@ -37,8 +48,9 @@ import sys
 
 source, target = sys.argv[1:]
 state = json.loads(pathlib.Path(source).read_text())
-core = state["files"].pop(state["file"] + ".core")
-pathlib.Path(target + ".core").write_bytes(base64.b64decode(core))
+core = state["files"].pop(state["file"] + ".core", None)
+if core is not None:
+    pathlib.Path(target + ".core").write_bytes(base64.b64decode(core))
 pathlib.Path(target + ".json").write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 PYTHON
-echo "==> wrote app-$version.json and app-$version.core"
+echo "==> wrote the app-$version fixture"

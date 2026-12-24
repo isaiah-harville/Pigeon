@@ -39,9 +39,21 @@ extension SessionManager {
   /// after a crash changes nothing.
   func recordEngineEvents() throws {
     guard let engine, isPersistenceHealthy else { return }
-    while let event = try engine.nextEvent() {
+    while let event = try nextEvent(of: engine) {
       try record(EngineEvent(event))
       try engine.ack(id: event.id)
+    }
+    try adoptEchoes()
+  }
+
+  /// The client files what an event says in history before it hands it over,
+  /// so a disk that is full fails here.
+  private func nextEvent(of engine: any MessagingClientProtocol) throws -> Event? {
+    do {
+      return try engine.nextEvent()
+    } catch MessagingError.Storage(let message) {
+      recordSaveOutcome(false)
+      throw MessagingError.Storage(message: message)
     }
   }
 

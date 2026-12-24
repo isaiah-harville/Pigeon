@@ -18,6 +18,9 @@ extension SessionManager {
     try requireEngine().sendGroupReaction(
       groupId: groupID.hexEncoded, messageId: entry.id, reaction: reaction)
     groupConversations[groupID]?.messages[index].reactions[myID] = reaction
+    groupConversations[groupID]?.messages[index].unechoedReaction =
+      GroupChatEntry.OwnReaction(member: myID, emoji: reaction)
+    echoes[groupID, default: []].insert(entry.id)
     guard persist() else { throw HistoryError.saveFailed }
   }
 }

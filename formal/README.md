@@ -560,7 +560,9 @@ call). People with several devices: `pairwise/applications.rs`
 (`reduce`), `GroupEventReducer.swift` (`reduceMessage`),
 `GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
 `recordRead`), and `SessionManager+MessageChanges.swift` (`recordEdit`,
-`recordDeletion`, `changeableDirectMessage`, `original`, `recordRead`). Terminal client: `crates/pigeon-cli/src/history_changes.rs`
+`recordDeletion`, `changeableDirectMessage`, `original`, `recordRead`). These decide only for
+a message that the client's history does not hold. For the rest, the app shows what
+`record.rs` decided. Terminal client: `crates/pigeon-cli/src/history_changes.rs`
 (`received_mut`, `apply_edit`, `apply_delete`, `mark_read`).
 
 The model has one honest group member process and one honest 1:1 chat process
@@ -639,7 +641,7 @@ Removing both breaks `group-delivery-receipt-names-its-sender`.
   message with an id they already hold in that chat. The model keeps both,
   which allows more than the code does. `get` may return either entry, which
   covers the app's `firstIndex`.
-- **Ids are not transformed.** `directHistoryID` hashes a non-UUID application
+- **Ids are not transformed.** `ChatMessage.historyID` hashes a non-UUID application
   id under `pigeon.direct-history-id.v1` with the sender's member id. A sender
   can always pick a UUID, which the app uses as is, so the model uses each id
   as sent.

@@ -7,8 +7,13 @@ nonisolated extension FakeEngine {
       guard let group = state.groups.first(where: { $0.groupId == groupID }), !group.dissolved
       else { throw refused("no such group") }
       let sender = MemberRef(memberId: state.memberID, personId: nil, isMe: false)
+      let sent = body(sender)
+      switch sent {
+      case .groupMessage, .groupReaction: state.history.awaitEcho(sent)
+      default: state.history.record(sent, me: state.memberID, chat: nil)
+      }
       for member in group.members where member != state.memberID {
-        state.send(.groupEvent(body(sender)), to: member)
+        state.send(.groupEvent(sent), to: member)
       }
     }
   }

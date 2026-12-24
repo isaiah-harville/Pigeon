@@ -69,6 +69,7 @@ extension SessionManager {
       linkPreview: entry.linkPreview?.forEngine, replyTo: replyTo,
       id: String(localID.dropFirst(Self.localGroupEntryPrefix.count)))
     groupConversations[groupID]?.renameEntry(localID, to: sentID)
+    echoes[groupID, default: []].insert(sentID)
     guard persist() else { throw HistoryError.saveFailed }
   }
 
@@ -101,7 +102,7 @@ extension GroupConversation {
   }
 }
 
-extension GroupChatEntry {
+nonisolated extension GroupChatEntry {
   func named(_ id: String) -> GroupChatEntry {
     var copy = GroupChatEntry(id: id, sender: sender, mine: mine, content: content)
     copy.date = date

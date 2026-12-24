@@ -38,7 +38,7 @@ extension SessionManager {
     let forgotten = ids.filter { id in
       engineForgets { try $0.declineRequest(memberId: id.hexEncoded) }
     }
-    for id in forgotten {
+    for id in forgotten where clearMessages(in: .direct(id)) {
       conversationStore.clear(contactID: id)
       activeConversationIDs.remove(id)
       ephemeralContactIDs.remove(id)
@@ -53,11 +53,11 @@ extension SessionManager {
       relayURLs.contains(url),
       RelaySettings.sanitizeSharedRelayURLs([url.absoluteString]) == [url.absoluteString]
     else { return }
-    var event = ChatMessage(mine: true, text: "You shared a relay", pending: true)
+    var event = ChatMessage(
+      mine: true, text: ChatMessage.sharedRelayNotice(mine: true, contactName: ""), pending: true)
     event.system = true
     event.event = .relayRecommendation
     event.relayRecommendationURLs = [url.absoluteString]
-    event.transientOutbox = isEphemeral(current)
     guard record(event, for: contact.id) else { return }
     armDeliveryDeadline(messageID: event.id, contactID: contact.id)
     transmit(event, to: current)

@@ -118,7 +118,7 @@ final class DeliveryStatusTests: XCTestCase {
 
     XCTAssertFalse(store.expireStale(retention: week, now: now.addingTimeInterval(60)))
     XCTAssertEqual(store.delivery(messageID: old.id, contactID: contact), .sending)
-    let relaunched = try roundTrip(try XCTUnwrap(store.message(old.id, contactID: contact)))
+    let relaunched = try roundTrip(try XCTUnwrap(store.message(id: old.id, for: contact)))
     XCTAssertEqual(
       relaunched.lastSentAt.timeIntervalSince(now), 0, accuracy: 1, "a relaunch keeps the window")
   }

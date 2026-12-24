@@ -6,7 +6,7 @@ struct GroupRow: View {
   let group: ChatGroup
 
   private var latest: GroupChatEntry? {
-    session.groupConversations[group.groupID]?.visibleMessages.last
+    session.groupConversations[group.groupID]?.messages.last
   }
 
   var body: some View {

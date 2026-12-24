@@ -26,12 +26,12 @@ nonisolated extension FakeEngine {
         }
         state.contacts[memberId]?.introductionSent = true
       }
-      state.send(
-        .application(.message(
-          from: state.reference, messageId: id, text: text, request: isRequest,
-          sentAtMs: Date().unixMilliseconds, replyQuote: replyQuote, linkPreview: linkPreview,
-          attachments: attachments)),
-        to: memberId, messageID: id)
+      let body = EventBody.message(
+        from: state.reference, messageId: id, text: text, request: isRequest,
+        sentAtMs: Date().unixMilliseconds, replyQuote: replyQuote, linkPreview: linkPreview,
+        attachments: attachments)
+      state.history.record(body, me: state.memberID, chat: memberId)
+      state.send(.application(body), to: memberId, messageID: id)
       return id
     }
   }
@@ -61,6 +61,7 @@ nonisolated extension FakeEngine {
       guard state.contacts[member]?.relationship == .contact else {
         throw refused("not a contact")
       }
+      state.history.record(body(state.reference), me: state.memberID, chat: member)
       state.send(.application(body(state.reference)), to: member, messageID: id)
       return id ?? UUID().uuidString
     }

@@ -19,6 +19,7 @@ extension SessionManager {
     if !blockedContactIDs.contains(id) {
       blockedContacts.append(BlockedContact(id: id, displayName: displayName))
     }
+    guard clearMessages(in: .direct(id)) else { return }
     conversationStore.clear(contactID: id)
     activeConversationIDs.remove(id)
     ephemeralContactIDs.remove(id)

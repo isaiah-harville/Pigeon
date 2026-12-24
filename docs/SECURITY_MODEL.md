@@ -928,7 +928,7 @@ by id. Nothing inside it names its author. The receiver decides with
 - A deleted message can't be changed again. An edit to empty text is refused
   unless the message has attachments.
 - A change whose original the receiver doesn't hold, or that fails a check, is
-  ignored and never reaches history. `pigeon-client`'s own history
+  ignored and never reaches history. `pigeon-client`'s own history, which the app uses,
   keeps it waiting instead, because the original may still come from the user's store or
   another device. Once it comes from its sender or the store, the same check decides by
   that copy's date. If only another device of the user told of it, the change shows if it
@@ -1006,10 +1006,10 @@ reaches it unless they open the link.
 
 ### 5.12 History kept by the client
 
-The app and the terminal client keep their own history. A host that embeds
-`pigeon-client` can ask the client to keep it
+A host that embeds `pigeon-client` can ask the client to keep its messages
 ([ADR 0018](adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
-[design](design/multi-device-history.md)). It is off by default.
+[design](design/multi-device-history.md)). It is off by default. The Pigeon app turns it
+on for this device alone, from 2.7.0. The terminal client keeps its own history.
 
 - Each message, edit, deletion, and read mark is sealed on its own with
   XChaCha20-Poly1305. The entry's name and key id are associated data, so a store
@@ -1017,6 +1017,11 @@ The app and the terminal client keep their own history. A host that embeds
   for sealing and for names.
 - On the device, the entries are in an SQLite database under a key derived from the
   open vault. The database's other columns are keyed tags.
+- A host can file notes beside the messages. They are sealed in the same database and never
+  leave the device. The app's hold delivery marks, and the whole of a message that history
+  does not hold. The app writes nothing of what is said in an ephemeral chat. An edit made
+  after the chat stopped being ephemeral is sealed like any other text there, also when it
+  changes a message from before, though the app never shows it again after a relaunch.
 - A host can also put entries in a store that the user's other devices read, under
   a history key that those devices share. The history key opens entries and does
   nothing else. No other key is ever shared, except what a device needs to seal to

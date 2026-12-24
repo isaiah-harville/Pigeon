@@ -25,29 +25,37 @@ extension SessionManager {
     }
     let sent = command { engine in
       _ = try engine.editText(
-        memberId: contact.id.hexEncoded, messageId: message.id.uuidString, text: text, id: nil)
+        memberId: contact.id.hexEncoded, messageId: message.wireID, text: text, id: nil)
     }
     guard sent else { return false }
     let now = Date()
-    conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
-      message.applyEdit(text, at: now)
-    }
-    return persist()
+    return didChange(message, in: contact) { $0.applyEdit(text, at: now) }
   }
 
   func deleteForEveryone(_ message: ChatMessage, in contact: Contact) -> Bool {
     guard canDeleteForEveryone(message, in: contact) else { return false }
     let sent = command { engine in
       _ = try engine.deleteForEveryone(
-        memberId: contact.id.hexEncoded, messageId: message.id.uuidString)
+        memberId: contact.id.hexEncoded, messageId: message.wireID)
     }
-    guard sent else { return false }
-    conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
-      message.applyDeletionForEveryone()
+    guard sent, didChange(message, in: contact, { $0.applyDeletionForEveryone() }) else {
+      return false
     }
-    guard persist() else { return false }
     pruneMedia()
     return true
+  }
+
+  /// Shows a change of this user's that the engine took.
+  private func didChange(
+    _ message: ChatMessage, in contact: Contact, _ apply: (inout ChatMessage) -> Void
+  ) -> Bool {
+    do {
+      try change(
+        messageID: message.id, wireID: message.wireID, contactID: contact.id, apply)
+    } catch {
+      return false
+    }
+    return persist()
   }
 
   /// Only a sent message can change: the other side must already hold, or be
@@ -69,7 +77,7 @@ extension SessionManager {
         .edit(emptyText: text.isEmpty), original: original(message, in: contact),
         by: contact.id, at: now)
     else { return }
-    conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
+    try change(messageID: message.id, wireID: applicationID, contactID: contact.id) { message in
       message.applyEdit(text, at: now)
     }
     guard persist() else { throw HistoryError.saveFailed }
@@ -80,7 +88,7 @@ extension SessionManager {
       MessageChangeRule.allows(
         .delete, original: original(message, in: contact), by: contact.id, at: Date())
     else { return }
-    conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
+    try change(messageID: message.id, wireID: applicationID, contactID: contact.id) { message in
       message.applyDeletionForEveryone()
     }
     guard persist() else { throw HistoryError.saveFailed }
@@ -92,7 +100,7 @@ extension SessionManager {
     let now = Date()
     var changed = false
     for case let id? in messageIDs.prefix(MessageChangeRule.maximumReadReceiptIDs).map(UUID.init) {
-      guard let message = conversationStore.message(id, contactID: contact.id),
+      guard let message = conversationStore.message(id: id, for: contact.id),
         message.mine, !message.system, message.readAt == nil
       else { continue }
       conversationStore.mutate(messageID: id, contactID: contact.id) { $0.readAt = now }
@@ -105,8 +113,8 @@ extension SessionManager {
   private func changeableDirectMessage(
     _ applicationID: String, from contact: Contact
   ) -> ChatMessage? {
-    let id = directHistoryID(applicationID: applicationID, senderIdentity: contact.id)
-    guard let message = conversationStore.message(id, contactID: contact.id), !message.system
+    let id = ChatMessage.historyID(applicationID: applicationID, sender: contact.id)
+    guard let message = conversationStore.message(id: id, for: contact.id), !message.system
     else { return nil }
     return message
   }
@@ -139,7 +147,9 @@ extension SessionManager {
     let now = Date()
     try requireEngine().editGroupText(
       groupId: groupID.hexEncoded, messageId: entry.id, text: text, id: nil)
-    groupConversations[groupID]?.applyEdit(to: entry.id, text: text, by: myID, at: now)
+    try changeEntry(entry.id, in: groupID) { conversation in
+      conversation.applyEdit(to: entry.id, text: text, by: myID, at: now)
+    }
     guard persist() else { throw HistoryError.saveFailed }
   }
 
@@ -150,7 +160,9 @@ extension SessionManager {
     let now = Date()
     try requireEngine().deleteGroupMessageForEveryone(
       groupId: groupID.hexEncoded, messageId: entry.id)
-    groupConversations[groupID]?.applyDeletionForEveryone(of: entry.id, by: myID, at: now)
+    try changeEntry(entry.id, in: groupID) { conversation in
+      conversation.applyDeletionForEveryone(of: entry.id, by: myID, at: now)
+    }
     guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
   }

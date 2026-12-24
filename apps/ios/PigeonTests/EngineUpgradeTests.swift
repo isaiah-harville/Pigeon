@@ -27,7 +27,7 @@ final class EngineUpgradeTests: XCTestCase {
   }
 
   func testEverythingSurvivesTheUpdateFromEachReleasedVersion() async throws {
-    for version in ["2.4.0", "2.5"] {
+    for version in ReleasedState.versions {
       let state = try released(version)
       try state.install()
       for _ in 1...2 {
@@ -39,21 +39,23 @@ final class EngineUpgradeTests: XCTestCase {
   }
 
   func testAnUpdateKilledAtAnyWriteFinishesAtTheNextUnlock() async throws {
-    let state = try released("2.4.0")
-    for landing in [false, true] {
-      for kill in 1... {
-        try state.install()
-        let power = PowerCut(at: kill, landing: landing)
-        let dying = try session(state)
-        try? await dying.attachStore(try state.store(io: power.io))
-        dying.releaseEngine()
-        guard power.happened else {
-          XCTAssertGreaterThan(kill, 3, "the update saves history and ends the old core")
-          break
+    for (version, writes) in [("2.4.0", 5), ("2.6.2", 2)] {
+      let state = try released(version)
+      for landing in [false, true] {
+        for kill in 1... {
+          try state.install()
+          let power = PowerCut(at: kill, landing: landing)
+          let dying = try state.session()
+          try? await dying.attachStore(try state.store(io: power.io))
+          dying.releaseEngine()
+          guard power.happened else {
+            XCTAssertGreaterThan(kill, writes, "\(version) saves without its messages")
+            break
+          }
+          let after = try await unlock(state)
+          try verify(after, state)
+          after.releaseEngine()
         }
-        let after = try await unlock(state)
-        try verify(after, state)
-        after.releaseEngine()
       }
     }
   }
@@ -68,7 +70,7 @@ final class EngineUpgradeTests: XCTestCase {
     XCTAssertTrue(
       try state.store(io: .live()).companion(suffix: ".core.sb-1f2e3d4c-Ab12Cd").save(1))
 
-    let dying = try session(state)
+    let dying = try state.session()
     try? await dying.attachStore(try state.store(io: PowerCut(at: 1, landing: false).io))
     dying.releaseEngine()
     XCTAssertTrue(try state.filesOnDisk().contains(abandoned))
@@ -83,22 +85,8 @@ final class EngineUpgradeTests: XCTestCase {
     XCTAssertGreaterThan(marker.generation, old.generation)
   }
 
-  private func session(_ state: ReleasedState) throws -> SessionManager {
-    let manager = SessionManager(
-      identity: try IdentityManager(store: InMemoryKeyStore(seed: state.seed)), background: nil
-    ) { session, store in
-      let provider = session.makeCoreIdentityProvider(session.identity)
-      session.coreIdentityProvider = provider
-      return try await EngineLauncher(
-        session: session, store: store, identity: provider
-      ).open()
-    }
-    manager.useSeededScopedKeys(state.seed)
-    return manager
-  }
-
   private func unlock(_ state: ReleasedState) async throws -> SessionManager {
-    let manager = try session(state)
+    let manager = try state.session()
     try await manager.attachStore(try state.store(io: .live()))
     return manager
   }

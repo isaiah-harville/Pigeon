@@ -34,7 +34,7 @@ nonisolated enum EngineEvent {
       return .direct(
         .message(IncomingDirectMessage(
           id: id, text: text, sentAt: Date(unixMilliseconds: sentAt), replySnippet: quote,
-          linkPreview: preview.map(MessageLinkPreview.init),
+          linkPreview: preview.map { MessageLinkPreview($0, imageAttachmentIndex: nil) },
           attachments: files.map(MessageAttachment.init(received:)))),
         from: from)
     case .delivered(let contact, let id): return .direct(.delivered(messageID: id), from: contact)
@@ -78,7 +78,7 @@ nonisolated extension SessionManager.GroupHistoryEvent {
         group,
         .message(IncomingGroupMessage(
           id: id, sender: member(from.memberId), text: text, replyToMessageID: reply,
-          linkPreview: preview.map(MessageLinkPreview.init),
+          linkPreview: preview.map { MessageLinkPreview($0, imageAttachmentIndex: nil) },
           attachments: files.map(MessageAttachment.init(received:))))
       )
     case .groupReaction(let group, let from, let id, let emoji):
@@ -140,10 +140,10 @@ nonisolated extension GroupStatusEvent {
 }
 
 nonisolated extension MessageLinkPreview {
-  init(_ preview: LinkPreview) {
+  init(_ preview: LinkPreview, imageAttachmentIndex: UInt32?) {
     self.init(
       url: preview.url, title: preview.title, siteName: preview.siteName,
-      description: preview.description, imageAttachmentIndex: nil)
+      description: preview.description, imageAttachmentIndex: imageAttachmentIndex)
   }
 }
 

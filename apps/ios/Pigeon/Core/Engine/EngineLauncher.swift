@@ -23,7 +23,6 @@ struct EngineLauncher {
     case .importMoved: engine = try await Self.offMain { try vault.importMoved() }
     case .importApp:
       session.isMovingToEngine = true
-      defer { session.isMovingToEngine = false }
       await Task.yield()
       try EngineHandover(session: session, identity: identity, checkpoints: checkpoints).run()
       let state = AppState(session.importSource, now: Date())

@@ -16,7 +16,7 @@ extension SessionManager {
     let grouped = groups.filter { !$0.dissolved }.map { group in
       MessageSearch.Chat(
         id: .group(group.groupID), name: group.name,
-        messages: (groupConversations[group.groupID]?.visibleMessages ?? []).compactMap { entry in
+        messages: (groupConversations[group.groupID]?.messages ?? []).compactMap { entry in
           guard case .message(let text, _) = entry.content, !isFromBlockedMember(entry) else {
             return nil
           }

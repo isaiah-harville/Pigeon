@@ -248,6 +248,7 @@ extension SessionManager {
   }
 
   func deleteConversation(with contact: Contact) {
+    guard clearMessages(in: .direct(contact.id)) else { return }
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     conversationSettings.remove(.direct(contact.id))
@@ -261,6 +262,7 @@ extension SessionManager {
     guard engineForgets({ try $0.removeContact(memberId: contact.id.hexEncoded) }) else {
       return false
     }
+    guard clearMessages(in: .direct(contact.id)) else { return false }
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     contacts.removeAll { $0.id == contact.id }

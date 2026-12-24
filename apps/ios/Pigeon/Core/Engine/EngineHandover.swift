@@ -2,10 +2,10 @@ import Foundation
 import PigeonClientSDK
 import PigeonFFI
 
-/// The last run of the core that versions before 2.6 drove themselves. What
-/// only that core can still say goes into history or out to contacts; then it
-/// is released, and the import takes its state. 1:1 events stay with it: the
-/// engine hands those over again under the same ids and answers them.
+/// The last run of the core that versions before 2.6 drove themselves. It tells
+/// contacts what only it still can; then it is released, and the import takes
+/// its state. Events stay with it: the engine hands them over again under the
+/// same ids and answers them.
 @MainActor
 struct EngineHandover {
   let session: SessionManager
@@ -20,8 +20,6 @@ struct EngineHandover {
     } catch PigeonError.UnsupportedVersion {
       return
     }
-    let pending = try core.pendingGroupEvents()
-    try session.record(pending.compactMap(SessionManager.GroupHistoryEvent.init))
     try moveLocalChatsToRelays(core)
     guard session.persist() else { throw SessionPersistenceError.unreadableStore }
   }

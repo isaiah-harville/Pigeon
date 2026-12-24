@@ -27,7 +27,7 @@ public struct PigeonAttachmentPointer: Equatable, Sendable {
     chunkLocators = proto.chunkLocators
     size = proto.size
     mediaType = proto.mediaType
-    fileName = proto.fileName.nilIfEmpty
+    fileName = proto.fileName.isEmpty ? nil : proto.fileName
     width = proto.width
     height = proto.height
     durationMilliseconds = proto.durationMs
