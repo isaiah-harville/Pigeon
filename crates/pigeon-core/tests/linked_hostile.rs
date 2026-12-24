@@ -20,6 +20,7 @@ const BOB: u8 = 3;
 const LAPTOP: u8 = 4;
 const EVE: u8 = 5;
 const NOBODYS: u8 = 6;
+const CAROL: u8 = 7;
 
 fn link(first: u8, by: u8, device: u8) -> proto::DeviceLink {
     let sign = |signer: u8, domain: &str| {
@@ -117,22 +118,18 @@ fn a_statement_with_a_link_that_leads_nowhere_is_refused_for_good() {
 }
 
 #[test]
-fn what_an_accepted_stranger_said_does_not_stop_a_removal_from_being_told() {
-    let mut devices = alone(&[PHONE, TABLET, BOB, LAPTOP, EVE, 7]);
+fn an_offer_that_cannot_be_taken_stops_no_other_contact_and_no_removal() {
+    let mut devices = alone(&[PHONE, TABLET, BOB, LAPTOP, EVE, CAROL]);
     devices.befriend(BOB, PHONE);
-    devices.link(BOB, 7, BOB);
-    devices.link(EVE, TABLET, EVE);
-    devices.link(EVE, LAPTOP, EVE);
-    let nowhere = [(EVE, TABLET), (LAPTOP, NOBODYS), (NOBODYS, LAPTOP)];
-    let said = statement(EVE, &nowhere, &[], &[EVE, TABLET]);
-    claim(&mut devices, TABLET, EVE, &said);
+    devices.link(BOB, LAPTOP, BOB);
+    devices.link(CAROL, TABLET, CAROL);
     devices.register(EVE, BOB);
-    devices.register(TABLET, BOB);
+    devices.register(CAROL, BOB);
     devices.settle();
     let mut state = checkpoint(devices.client(BOB));
     for contact in &mut state.pairwise_contacts {
-        if contact.member_id == member(TABLET).as_bytes() {
-            contact.offered_linked_devices = said.encode_to_vec();
+        if contact.member_id == member(EVE).as_bytes() {
+            contact.offered_linked_devices = vec![1];
         }
     }
     let mut bob = launched(state, BOB);
@@ -140,8 +137,9 @@ fn what_an_accepted_stranger_said_does_not_stop_a_removal_from_being_told() {
     devices.enter(BOB, bob);
 
     devices.register(BOB, EVE);
-    devices.settle();
-    devices.unlink(BOB, 7, &[]).unwrap();
+    devices.register(BOB, CAROL);
+    assert_eq!(devices.devices_of(BOB, CAROL), members(&[CAROL, TABLET]));
+    devices.unlink(BOB, LAPTOP, &[]).unwrap();
     devices.settle();
     assert_eq!(devices.devices_of(PHONE, BOB), members(&[BOB]));
 }
@@ -175,10 +173,12 @@ fn a_consent_that_was_taken_back_links_nobody_until_it_is_given_again() {
     devices
         .run(TABLET, ClientCommand::withdraw_link_consent)
         .unwrap();
+    devices.register(TABLET, EVE);
     devices.approve(EVE, TABLET, &consent).unwrap();
     devices.settle();
 
     assert_eq!(devices.client(TABLET).own_account().unwrap(), None);
+    assert!(devices.devices_of(TABLET, EVE).is_empty());
     write_to(&mut devices, TABLET, BOB, "for Bob");
     assert_eq!(devices.only_texts(BOB), ["for Bob"]);
     assert_eq!(devices.only_texts(EVE), [""; 0]);
@@ -221,4 +221,60 @@ fn a_contact_cannot_ask_what_the_user_knows_of_someone_else() {
     let sent = devices.undelivered(EVE);
     let tells_again = sent.iter().any(|(to, _)| *to == BOB);
     assert!(tells_again, "Bob said that he holds the same");
+}
+
+#[test]
+fn a_contact_told_of_many_made_up_removals_still_hears_the_real_one() {
+    let mut devices = alone(&[BOB, LAPTOP, EVE]);
+    devices.link(EVE, LAPTOP, EVE);
+    let honest = checkpoint(devices.client(EVE));
+    let mut said = statement(EVE, &[(EVE, LAPTOP)], &[], &[EVE, LAPTOP]);
+    said.removed = (0..417_u64)
+        .map(|n| proto::RemovedDevice {
+            member_id: [n.to_be_bytes().as_slice(), &[0; 40]].concat(),
+            kept_member_ids: Vec::new(),
+        })
+        .collect();
+    claim(&mut devices, EVE, EVE, &said);
+    devices.befriend(EVE, BOB);
+    assert_eq!(devices.devices_of(BOB, EVE), members(&[EVE, LAPTOP]));
+
+    let mut state = checkpoint(devices.client(EVE));
+    state.persons = honest.persons;
+    let mut eve = launched(state, EVE);
+    eve.read_linked_devices();
+    devices.enter(EVE, eve);
+    devices.unlink(EVE, LAPTOP, &[]).unwrap();
+    devices.settle();
+    assert_eq!(devices.devices_of(BOB, EVE), members(&[EVE]));
+}
+
+#[test]
+fn own_devices_that_heard_opposite_removals_each_keep_the_first() {
+    let mut devices = alone(&[PHONE, TABLET, BOB, LAPTOP]);
+    devices.link(BOB, LAPTOP, BOB);
+    devices.befriend(PHONE, BOB);
+    devices.befriend(PHONE, LAPTOP);
+    devices.link(PHONE, TABLET, PHONE);
+    devices.befriend(TABLET, BOB);
+    devices.befriend(TABLET, LAPTOP);
+    devices.unlink(PHONE, TABLET, &[]).unwrap();
+    devices.unlink(TABLET, PHONE, &[TABLET]).unwrap();
+    devices.settle_between(PHONE, BOB);
+    devices.settle_between(TABLET, LAPTOP);
+    assert_eq!(devices.devices_of(BOB, PHONE), members(&[PHONE]));
+    assert_eq!(devices.devices_of(LAPTOP, PHONE), members(&[TABLET]));
+
+    let accepted = proto::ContactDecision {
+        kind: proto::ContactDecisionKind::Accepted as i32,
+        account: Some(linked_account(PHONE)),
+        ..Default::default()
+    };
+    devices
+        .run(BOB, |id| {
+            ClientCommand::tell_own_devices(id, "note", accepted, vec![])
+        })
+        .unwrap();
+    devices.settle_between(BOB, LAPTOP);
+    assert_eq!(devices.devices_of(LAPTOP, PHONE), members(&[TABLET]));
 }
