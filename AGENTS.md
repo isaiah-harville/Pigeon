@@ -196,6 +196,8 @@ App `Core/`:
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
 - `Core/Diagnostics/` — `DiagnosticEvent`.
+- `Core/Linking/` — the user's own devices: `DeviceLinking` (the switch), `LinkFlow`
+  (linking one device to another), and `DeviceSetup` (what a new device still asks).
 - `Core/Links/` — link detection (`MessageLinks`, `LinkHost`), Pigeon's own
   links (`PigeonLink`), and the sender's bounded preview fetch
   (`LinkPreviewFetcher`, `LinkPreviewMetadata`, `LinkPreviewDraft`).
@@ -207,7 +209,7 @@ App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`, `OldMessages
 scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 `QRScanner`, `QRCode`), `Groups/` (create, settings, invite links, joining),
 `History/` (`DevicesAndHistoryView`, `RecoveryKeyView`, `RestoreWithKeyView`, `RestoredChatView`),
-`Components/`.
+`Devices/` (the user's devices, linking, old messages), `Components/`.
 
 `crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
 (`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card

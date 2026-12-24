@@ -265,6 +265,8 @@ private struct StartupRecoveryView: View {
   @State private var freshStartError: String?
   @State private var showMove = false
   @State private var showDiscardMove = false
+  @State private var asksAboutOldPhone = false
+  @AppStorage(DeviceSetup.key) private var deviceSetup = DeviceSetup.done
 
   var body: some View {
     VStack(spacing: 16) {
@@ -290,6 +292,21 @@ private struct StartupRecoveryView: View {
           completeSource: { moveCompleted() }))
     }
     .confirmationDialog(
+      "Will you keep using your old phone?", isPresented: $asksAboutOldPhone,
+      titleVisibility: .visible
+    ) {
+      Button("Yes, Use Both") { start(asking: .link) }
+      Button("No, Move to This iPhone") {
+        deviceSetup = .done
+        showMove = true
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text(
+        "Use both to link this iPhone to your old phone. Moving ends Pigeon on the old phone. A "
+          + "linked iPhone can't take a move until you erase Pigeon on it.")
+    }
+    .confirmationDialog(
       "Discard this move?",
       isPresented: $showDiscardMove,
       titleVisibility: .visible
@@ -309,6 +326,18 @@ private struct StartupRecoveryView: View {
     .padding()
   }
 
+  private func start(asking setup: DeviceSetup) {
+    isStartingFresh = true
+    freshStartError = nil
+    deviceSetup = setup
+    Task {
+      do { try await startFresh() } catch {
+        freshStartError = "Pigeon could not finish the fresh start. Try again."
+      }
+      isStartingFresh = false
+    }
+  }
+
   private var title: String {
     switch gate {
     case .reinstallRecovery: "Previous installation found"
@@ -320,19 +349,14 @@ private struct StartupRecoveryView: View {
   @ViewBuilder
   private var recoveryActions: some View {
     if gate == .reinstallRecovery || gate == .firstLaunch {
-      Button("Start with a new identity") {
-        isStartingFresh = true
-        freshStartError = nil
-        Task {
-          do { try await startFresh() } catch {
-            freshStartError = "Pigeon could not finish the fresh start. Try again."
-          }
-          isStartingFresh = false
-        }
-      }
-      .disabled(isStartingFresh)
+      Button("Start with a new identity") { start(asking: .done) }
+        .disabled(isStartingFresh)
     }
-    if gate == .firstLaunch || gate == .stagedMove {
+    if gate == .firstLaunch, DeviceLinking.isOn {
+      Button("I already use Pigeon") { asksAboutOldPhone = true }
+        .buttonStyle(.borderedProminent)
+        .disabled(isStartingFresh)
+    } else if gate == .firstLaunch || gate == .stagedMove {
       Button(gate == .stagedMove ? "Reconnect old phone" : "Receive from old phone") {
         showMove = true
       }

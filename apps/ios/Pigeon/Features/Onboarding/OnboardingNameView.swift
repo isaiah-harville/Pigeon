@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OnboardingNameView: View {
   @Environment(SessionManager.self) private var session
+  @AppStorage(DeviceSetup.key) private var deviceSetup = DeviceSetup.done
   @State private var name = ""
 
   private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -17,7 +18,7 @@ struct OnboardingNameView: View {
       Image(systemName: "person.crop.circle.badge.checkmark")
         .font(.system(size: 64))
         .foregroundStyle(.tint)
-      Text("What's your name?")
+      Text(deviceSetup == .link ? "Name this device" : "What's your name?")
         .font(.title.bold())
       Text(explanation)
         .font(.callout)
@@ -60,9 +61,16 @@ struct OnboardingNameView: View {
   }
 
   private var explanation: String {
+    deviceSetup == .link ? Self.deviceExplanation : Self.nameExplanation
+  }
+
+  private static let deviceExplanation = """
+    You see this name in your list of devices, and people who scan this device's QR code see \
+    it too. For example: Sam's iPad.
     """
+
+  private static let nameExplanation = """
     This is shown to people who scan your QR code, so they don't have to type it. \
     You can change it anytime.
     """
-  }
 }

@@ -93,6 +93,7 @@ extension SessionManager {
   /// Everything the engine already holds reaches history before a relay
   /// connects.
   private func catchUp(_ engine: any MessagingClientProtocol) throws {
+    if linksDevices { try engine.readLinkedDevices() }
     do {
       try background?.receive(into: engine)
     } catch {

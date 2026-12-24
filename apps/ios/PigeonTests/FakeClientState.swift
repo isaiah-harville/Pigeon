@@ -27,6 +27,9 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   /// This user's own devices.
   var linkedDevices: [LinkedDevice] = []
   var contactsNotReadingLinks: [String] = []
+  var readsLinkedDevices = false
+  var pendingLink: PendingLink?
+  var linkCalls: [String] = []
   /// The introductions this client has shown its user, by sender.
   var introductions: Set<String> = []
 

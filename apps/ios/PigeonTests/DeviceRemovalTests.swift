@@ -99,6 +99,11 @@ extension SessionEngineTests {
   func testLinkingStaysHidden() async throws {
     let alice = try await makeFixture()
     XCTAssertFalse(alice.manager.linksDevices)
+    XCTAssertFalse(alice.state.readsLinkedDevices)
+    let flow = LinkFlow(side: .existing, session: alice.manager)
+    flow.scan("new")
+    XCTAssertEqual(flow.problem, .failed)
+    XCTAssertEqual(alice.state.linkCalls, [])
   }
 }
 

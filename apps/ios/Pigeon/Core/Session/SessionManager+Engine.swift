@@ -29,6 +29,7 @@ extension SessionManager {
     do {
       try recordEngineEvents()
       try refreshFromEngine()
+      linkFlow?.refresh()
     } catch {
       note(isPersistenceHealthy ? .coreUnavailable : .persistenceFailed)
       if !isPersistenceHealthy { applyConnectivity() }
