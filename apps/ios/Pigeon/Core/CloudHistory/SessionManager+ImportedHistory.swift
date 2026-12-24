@@ -42,6 +42,8 @@ extension SessionManager {
         .group(id), all: incoming.map(\.date), here: incoming.contains(where: \.isFromHere),
         in: history)
     }
+    let chats = contents.direct.filter { !$0.value.isEmpty }
+    activeConversationIDs.formUnion(contacts.map(\.id).filter { chats[$0] != nil })
     lookAgainForMissingFiles()
     guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
@@ -80,7 +82,7 @@ extension SessionManager {
 }
 
 private extension HistoryRow {
-  var isFromHere: Bool { kept?.isFromElsewhere != true }
+  var isFromHere: Bool { !isFromElsewhere }
 }
 
 private struct ShownChats: Equatable {

@@ -163,7 +163,7 @@ struct TypedRecoveryKey: View {
           .focused($isFocused)
         if let failure { ProblemText(failure) }
       } footer: {
-        Text("Spaces and dashes don't matter.")
+        Text("It has 56 characters. Spaces and dashes don't matter.")
       }
       Section {
         Button {
@@ -181,7 +181,6 @@ struct TypedRecoveryKey: View {
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { isFocused = true }
     .onChange(of: typed) { failure = nil }
-    .onDisappear { typed = "" }
   }
 
   private func submit() async {
@@ -189,10 +188,8 @@ struct TypedRecoveryKey: View {
     defer { isWorking = false }
     do {
       try await onSubmit(typed)
-    } catch CloudHistory.RecoveryKeyError.notThatKey(let reason) {
-      failure = reason
     } catch {
-      failure = "That did not work. Check your connection and try again."
+      failure = (error as? CloudHistory.RecoveryKeyError ?? .failed).text
     }
   }
 }

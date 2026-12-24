@@ -143,8 +143,10 @@ private struct HistoryProblemRow: View {
     case .failed, .full, .phoneFull:
       Button("Try Again") { Task { await history.sync() } }
         .disabled(history.isSyncing)
-    case .signedOut, .waitingForKeys, .copyInOtherAccount, .connectionsOff, .notDeletedYet,
-      .settingNotRead, .settingNotSaved:
+    case .waitingForKeys:
+      NavigationLink("Use My Recovery Key") { RestoreWithKeyView(history: history) }
+    case .signedOut, .copyInOtherAccount, .connectionsOff, .notDeletedYet, .settingNotRead,
+      .settingNotSaved:
       EmptyView()
     }
   }

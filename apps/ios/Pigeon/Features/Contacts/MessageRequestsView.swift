@@ -27,6 +27,14 @@ private struct MessageRequestDetailView: View {
   let contactID: Data
   @State private var confirmBlock = false
 
+  /// Older messages may stand before it, from the user's other devices.
+  private func introduction(from contact: Contact) -> String {
+    let received = session.messages(with: contact).first { message in
+      !message.mine && !message.system && !message.isFromElsewhere
+    }
+    return received?.text ?? ""
+  }
+
   private var contact: Contact? { session.contacts.first { $0.id == contactID } }
 
   var body: some View {
@@ -45,7 +53,7 @@ private struct MessageRequestDetailView: View {
     List {
       profileSection(contact)
       Section("Introduction") {
-        Text(session.messages(with: contact).first { !$0.mine && !$0.system }?.text ?? "")
+        Text(introduction(from: contact))
       }
       verificationSection(contact)
       actionSection(contact)
@@ -93,7 +101,9 @@ private struct MessageRequestDetailView: View {
       }
       Button("Block Sender", role: .destructive) { confirmBlock = true }
     }
-    .blockConfirmation(name: contact.displayName, isPresented: $confirmBlock) {
+    .blockConfirmation(
+      name: contact.displayName, deletesFrom: session.deletionReach, isPresented: $confirmBlock
+    ) {
       session.blockContact(contact)
       dismiss()
     }

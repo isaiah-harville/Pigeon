@@ -29,6 +29,17 @@ extension CloudHistory.Problem {
   }
 }
 
+extension CloudHistory.RecoveryKeyError {
+  var text: String {
+    switch self {
+    case .notThatKey(let reason): reason
+    case .noBackup: "There is no backup in this iCloud account."
+    case .signedOut: "Sign in to iCloud in Settings first."
+    case .failed: "That did not work. Check your connection and try again."
+    }
+  }
+}
+
 extension CloudHistory {
   static let whatItDoes = """
     Pigeon encrypts your messages on this phone and keeps a copy in your iCloud. Your other \

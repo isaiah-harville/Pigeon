@@ -9,6 +9,8 @@ final class ChatHistory {
     var direct: [Data: [ChatMessage]] = [:]
     var groups: [Data: [GroupChatEntry]] = [:]
     var filed = Filed()
+    var people: [HistoryContact] = []
+    var groupNames: [Data: String] = [:]
   }
 
   /// The notes as the last save left them.
@@ -111,6 +113,7 @@ nonisolated extension ChatHistory {
     for note in try engine.historyNotes() { notes[note.conversation, default: []].append(note) }
     let conversations = Set(try engine.historyConversations()).union(notes.keys)
     var contents = Contents()
+    contents.people = try engine.historyContacts()
     for conversation in conversations {
       guard let id = ConversationID(conversation) else { continue }
       let messages = try engine.historyMessages(
@@ -127,6 +130,7 @@ nonisolated extension ChatHistory {
           messages, notes: filed, contactName: "", stale: &contents.filed.stale)
         contents.groups[group] = chat.rows
         contents.filed.groups[group] = chat
+        contents.groupNames[group] = try engine.historyGroupName(groupId: group.hexEncoded)
       }
     }
     return contents

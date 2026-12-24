@@ -137,7 +137,7 @@ extension SessionManager {
     if member == myID { return "You" }
     return contacts.first { $0.id == member }?.displayName
       ?? blockedContacts.first { $0.id == member }?.displayName
-      ?? "Member \(member.prefix(3).hexEncoded)"
+      ?? restoredName(of: member)
   }
 
   /// Who a group invite request is from.
