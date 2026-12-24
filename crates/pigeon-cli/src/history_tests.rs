@@ -47,6 +47,23 @@ fn a_sealed_entry_without_attachments_stays_readable() {
 }
 
 #[test]
+fn an_unreadable_history_says_where_and_quotes_no_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = history(dir.path());
+    history
+        .vault
+        .store(LABEL, br#"{"history":"a private message"}"#)
+        .unwrap();
+
+    let error = History::open(history.vault.clone()).err().unwrap();
+
+    assert_eq!(error.to_string(), "vault file is corrupt: message history");
+    assert!(!format!("{error:?}").contains("private"));
+    let place = error.downcast_ref::<UnreadableHistory>().unwrap();
+    assert_eq!((place.line, place.column), (1, 30));
+}
+
+#[test]
 fn only_received_attachments_are_numbered_in_arrival_order() {
     let dir = tempfile::tempdir().unwrap();
     let mut history = history(dir.path());

@@ -38,7 +38,11 @@ pub struct AppState {
 
 pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
     let configured = config.apns.is_some();
-    let gateway = config.apns.and_then(ApnsGateway::new);
+    let gateway = config.apns.and_then(|apns| {
+        ApnsGateway::new(apns)
+            .map_err(|error| eprintln!("pigeon-relay: {error}"))
+            .ok()
+    });
     match &gateway {
         Some(_) => eprintln!("pigeon-relay: push gateway enabled"),
         None => eprintln!("pigeon-relay: push gateway disabled (no APNS config)"),

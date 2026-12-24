@@ -42,7 +42,9 @@ final class CleanSlateTests: XCTestCase {
         rotateIdentity: { throw CleanSlateTestError.injected },
         rotateVault: { vaultRotated = true })
     ) { error in
-      XCTAssertEqual(error as? CleanSlateError, .identityRotationFailed)
+      guard case CleanSlateError.identityRotationFailed(CleanSlateTestError.injected) = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
 
     XCTAssertFalse(vaultRotated)
@@ -55,7 +57,9 @@ final class CleanSlateTests: XCTestCase {
         rotateIdentity: {},
         rotateVault: { throw CleanSlateTestError.injected })
     ) { error in
-      XCTAssertEqual(error as? CleanSlateError, .vaultRotationFailed)
+      guard case CleanSlateError.vaultRotationFailed(CleanSlateTestError.injected?) = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
   }
 
@@ -196,7 +200,9 @@ final class CleanSlateTests: XCTestCase {
         identitySeed: Data(repeating: 8, count: 32), replaceVault: {})
       XCTFail("Expected wipe failure")
     } catch {
-      XCTAssertEqual(error as? CleanSlateError, .wipeFailed)
+      guard case CleanSlateError.wipeFailed = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
 
     XCTAssertNil(manager.engine)

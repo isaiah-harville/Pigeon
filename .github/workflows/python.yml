@@ -46,7 +46,7 @@ jobs:
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
 
       - name: Check types
-        uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
+        uses: Harville-Labs/xfmt@debdb59a91ea84797800060ba603a91e9a5ef9c9  # v0.6.0
         with:
           args: --only python-types
 

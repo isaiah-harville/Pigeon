@@ -82,7 +82,9 @@ final class MediaStoreTests: XCTestCase {
     try sealed.write(to: url)
 
     XCTAssertThrowsError(try store.data("file-1")) { error in
-      XCTAssertEqual(error as? MediaStoreError, .authenticationFailed)
+      guard case MediaStoreError.authenticationFailed = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
   }
 
@@ -94,7 +96,9 @@ final class MediaStoreTests: XCTestCase {
       to: directory.appendingPathComponent("file-2.media"))
 
     XCTAssertThrowsError(try store.data("file-2")) { error in
-      XCTAssertEqual(error as? MediaStoreError, .authenticationFailed)
+      guard case MediaStoreError.authenticationFailed = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
   }
 
@@ -113,7 +117,9 @@ final class MediaStoreTests: XCTestCase {
     try Data().write(to: directory)
 
     XCTAssertThrowsError(try store.save("photo-1", from: source)) { error in
-      XCTAssertEqual(error as? MediaStoreError, .writeFailed)
+      guard case MediaStoreError.writeFailed = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
     XCTAssertFalse(store.contains("photo-1"))
     try FileManager.default.removeItem(at: directory)
@@ -124,7 +130,9 @@ final class MediaStoreTests: XCTestCase {
 
     for id in ["../escape", "a/b", "", String(repeating: "a", count: 81)] {
       XCTAssertThrowsError(try store.save(id, from: source), id) { error in
-        XCTAssertEqual(error as? MediaStoreError, .invalidID)
+        guard case MediaStoreError.invalidID = error else {
+          return XCTFail("unexpected \(error)")
+        }
       }
     }
   }

@@ -5,6 +5,7 @@ import PigeonFFI
 
 enum SessionPersistenceError: Error {
   case unreadableStore
+  case loadFailed(any Error)
   /// The client's history did not give back every message it was handed.
   case incompleteMove
 }
@@ -75,7 +76,7 @@ final class SessionPersistence {
       }
       bulk = try store.load(PersistedState.self) ?? PersistedState()
     } catch {
-      throw SessionPersistenceError.unreadableStore
+      throw SessionPersistenceError.loadFailed(error)
     }
     let contacts = try Self.decodeContacts(bulk.contacts)
     let groups = try Self.decodeGroupConversations(bulk.groupConversations)

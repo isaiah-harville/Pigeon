@@ -52,7 +52,7 @@ nonisolated struct EngineVault: @unchecked Sendable {
 
   func open() throws -> MessagingClient {
     let client = try vault.open()
-    guard moved.wipe() else { throw EncryptedStoreError.unreadable }
+    guard moved.wipe() else { throw EncryptedStoreError.notErased }
     return client
   }
 
@@ -61,7 +61,7 @@ nonisolated struct EngineVault: @unchecked Sendable {
       throw EngineVaultError.stateMissing
     }
     let client = try vault.importState(state.state)
-    guard moved.wipe() else { throw EncryptedStoreError.unreadable }
+    guard moved.wipe() else { throw EncryptedStoreError.notErased }
     return client
   }
 

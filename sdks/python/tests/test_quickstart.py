@@ -19,7 +19,7 @@ import pytest
 
 # --8<-- [start:open]
 import pigeon
-from pigeon import ClientUpdate, Event, MessagingClient, MessagingConfig
+from pigeon import ClientUpdate, Event, MessagingClient, MessagingConfig, MessagingError
 
 
 def open_messaging(
@@ -40,8 +40,13 @@ def open_messaging(
 log = logging.getLogger("pigeon.quickstart")
 
 
+class StoreError(Exception):
+    """An event could not be saved."""
+
+
 class EventStore(Protocol):
-    def record(self, event: Event) -> None: ...
+    def record(self, event: Event) -> None:
+        """Raises `StoreError` if the event is not saved."""
 
 
 async def deliver_events(client: MessagingClient, store: EventStore) -> None:
@@ -55,7 +60,13 @@ async def deliver_events(client: MessagingClient, store: EventStore) -> None:
 def drain(client: MessagingClient, store: EventStore) -> None:
     try:
         pigeon.drain_events(client, store.record)
-    except Exception:
+    except (
+        StoreError,
+        MessagingError.Closed,
+        MessagingError.Core,
+        MessagingError.KeysUnavailable,
+        MessagingError.Storage,
+    ):
         log.exception("an event stays pending until the next drain")
 
 

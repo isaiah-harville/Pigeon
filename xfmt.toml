@@ -1,4 +1,4 @@
-required-version = "0.4.0"
+required-version = "0.6.0"
 line-endings = "lf"
 safety-comments = true
 provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
@@ -340,6 +340,15 @@ reason = "ty reads it. The variant classes that UniFFI generates don't subclass 
 rule = "star-import"
 paths = ["/sdks/python/src/pigeon/__init__.py"]
 reason = "The package re-exports every generated binding, and a list would drift from them."
+
+[[allow]]
+rule = "lost-cause"
+paths = [
+  "/crates/pigeon-client/src/attachment/wire.rs",
+  "/crates/pigeon-client/src/directory.rs",
+  "/crates/pigeon-client/src/vault/key.rs",
+]
+reason = "serde_json's error can quote the contact directory or a relay's text, and these messages reach the host. The public types have no room for a cause until the next major version (docs/RELEASING.md)."
 
 [[allow]]
 rule = "scattered-environment"

@@ -6,6 +6,7 @@ nonisolated enum VaultError: Error {
   case accessControlFailed
   case keychainFailed(OSStatus)
   case authenticationFailed
+  case ownerNotAuthenticated(any Error)
   case missingStoredKey
 }
 
@@ -46,14 +47,14 @@ final class Vault {
     }
     isAuthenticating = true
     defer { isAuthenticating = false }
+    let isOwner: Bool
     do {
-      guard
-        try await context.evaluatePolicy(
-          .deviceOwnerAuthentication, localizedReason: reason)
-      else { throw VaultError.authenticationFailed }
+      isOwner = try await context.evaluatePolicy(
+        .deviceOwnerAuthentication, localizedReason: reason)
     } catch {
-      throw VaultError.authenticationFailed
+      throw VaultError.ownerNotAuthenticated(error)
     }
+    guard isOwner else { throw VaultError.authenticationFailed }
   }
 
   func replaceKeyAfterCleanSlate(with keyData: Data) throws {

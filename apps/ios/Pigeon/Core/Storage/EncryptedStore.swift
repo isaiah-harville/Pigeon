@@ -4,9 +4,10 @@ import PigeonClientSDK
 
 nonisolated enum EncryptedStoreError: Error {
   case locationUnavailable
-  case unreadable
+  case unreadable(any Error)
+  case notErased
   case authenticationFailed
-  case invalidPayload
+  case invalidPayload(any Error)
 }
 
 struct PersistedContact: Codable {
@@ -258,25 +259,25 @@ nonisolated struct EncryptedStore {
   /// Returns `nil` only when no store exists. An inaccessible, unauthentic, or
   /// malformed blob is an explicit error so callers never mistake data loss or
   /// a wrong key for first launch.
-  func load<T: Decodable>(_: T.Type) throws -> T? {
+  func load<T: Decodable>(_: T.Type) throws(EncryptedStoreError) -> T? {
     guard let url else { throw EncryptedStoreError.locationUnavailable }
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
     let blob: Data
     do {
       blob = try Data(contentsOf: url)
     } catch {
-      throw EncryptedStoreError.unreadable
+      throw .unreadable(error)
     }
     let plaintext: Data
     do {
       plaintext = try SecretBox.open(blob, key: key)
     } catch {
-      throw EncryptedStoreError.authenticationFailed
+      throw .authenticationFailed
     }
     do {
       return try JSONDecoder().decode(T.self, from: plaintext)
     } catch {
-      throw EncryptedStoreError.invalidPayload
+      throw .invalidPayload(error)
     }
   }
 

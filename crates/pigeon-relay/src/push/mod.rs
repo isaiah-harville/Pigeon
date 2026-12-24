@@ -288,6 +288,35 @@ struct CachedJwt {
     created: Instant,
 }
 
+/// Why the relay runs without push. The message leaves out the cause, which
+/// [`source`](std::error::Error::source) has.
+#[derive(Debug)]
+pub enum GatewayError {
+    KeyUnreadable(std::io::Error),
+    KeyInvalid(jsonwebtoken::errors::Error),
+    HttpClient(reqwest::Error),
+}
+
+impl std::fmt::Display for GatewayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::KeyUnreadable(_) => "cannot read APNS key",
+            Self::KeyInvalid(_) => "APNS key is not a valid EC .p8",
+            Self::HttpClient(_) => "cannot build HTTP client",
+        })
+    }
+}
+
+impl std::error::Error for GatewayError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::KeyUnreadable(error) => Some(error),
+            Self::KeyInvalid(error) => Some(error),
+            Self::HttpClient(error) => Some(error),
+        }
+    }
+}
+
 pub struct ApnsGateway {
     client: reqwest::Client,
     team_id: String,
@@ -300,22 +329,17 @@ pub struct ApnsGateway {
 }
 
 impl ApnsGateway {
-    pub fn new(config: ApnsConfig) -> Option<Self> {
+    pub fn new(config: ApnsConfig) -> Result<Self, GatewayError> {
         let pem = match config.key {
             ApnsKey::Pem(inline) => inline.into_bytes(),
-            ApnsKey::Path(path) => std::fs::read(path)
-                .map_err(|_| eprintln!("pigeon-relay: cannot read APNS key"))
-                .ok()?,
+            ApnsKey::Path(path) => std::fs::read(path).map_err(GatewayError::KeyUnreadable)?,
         };
-        let encoding_key = EncodingKey::from_ec_pem(&pem)
-            .map_err(|_| eprintln!("pigeon-relay: APNS key is not a valid EC .p8"))
-            .ok()?;
+        let encoding_key = EncodingKey::from_ec_pem(&pem).map_err(GatewayError::KeyInvalid)?;
         let client = reqwest::Client::builder()
             .build()
-            .map_err(|_| eprintln!("pigeon-relay: cannot build HTTP client"))
-            .ok()?;
+            .map_err(GatewayError::HttpClient)?;
 
-        Some(Self {
+        Ok(Self {
             client,
             team_id: config.team_id,
             key_id: config.key_id,

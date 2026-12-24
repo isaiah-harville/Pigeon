@@ -185,7 +185,7 @@ struct CleanSlateAction {
 
 private struct CleanSlateActionKey: EnvironmentKey {
   static let defaultValue = CleanSlateAction { _ in
-    throw CleanSlateError.serviceRestartFailed
+    throw CleanSlateError.serviceRestartFailed()
   }
 }
 

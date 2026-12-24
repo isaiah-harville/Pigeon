@@ -92,7 +92,9 @@ final class ContactCardTests: XCTestCase {
     let olmEra = Data([0x08, 0x03]).base64EncodedString()
 
     XCTAssertThrowsError(try ContactCard(parsing: olmEra)) {
-      XCTAssertEqual($0 as? ContactCardError, .legacy)
+      guard case ContactCardError.legacy = $0 else {
+        return XCTFail("unexpected \($0)")
+      }
     }
   }
 
@@ -100,7 +102,9 @@ final class ContactCardTests: XCTestCase {
     XCTAssertNil(ContactCard(scanned: "not base64 @@@"))
     XCTAssertNil(ContactCard(scanned: Data([1, 2, 3]).base64EncodedString()))
     XCTAssertThrowsError(try ContactCard(parsing: "not base64 @@@")) {
-      XCTAssertEqual($0 as? ContactCardError, .invalid)
+      guard case ContactCardError.notBase64 = $0 else {
+        return XCTFail("unexpected \($0)")
+      }
     }
   }
 }

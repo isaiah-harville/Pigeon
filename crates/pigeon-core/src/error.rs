@@ -24,6 +24,9 @@ pub enum Error {
     /// This client's own state could not be serialized or decoded. Malformed
     /// input is [`Error::MalformedBundle`].
     Serialization,
+    /// State that OpenMLS stored is not JSON. The error says where, and quotes
+    /// none of the state.
+    StateJson(serde_json::Error),
     /// An input exceeded a named, pre-cryptographic resource limit.
     ResourceLimit(&'static str),
     /// This client already holds as much of the named state as it may, so the
@@ -71,6 +74,7 @@ impl Error {
         match self {
             Error::Entropy
             | Error::Serialization
+            | Error::StateJson(_)
             | Error::ClientFull(_)
             | Error::GroupBusy(_)
             | Error::GroupHeld
@@ -98,7 +102,7 @@ impl fmt::Display for Error {
             Error::InvalidSignature => write!(f, "signature did not verify"),
             Error::MalformedBundle => write!(f, "malformed bundle encoding"),
             Error::Entropy => write!(f, "OS entropy source failed"),
-            Error::Serialization => write!(f, "state serialization failed"),
+            Error::Serialization | Error::StateJson(_) => write!(f, "state serialization failed"),
             Error::ResourceLimit(name) => write!(f, "resource limit exceeded: {name}"),
             Error::ClientFull(name) => write!(
                 f,
@@ -132,6 +136,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Error::StateJson(error) => Some(error),
             Error::Persistence(error) => Some(error),
             Error::Identity(error) => Some(error),
             Error::GroupPolicy(error) => Some(error),

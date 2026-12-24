@@ -30,7 +30,7 @@ use crate::Error;
 const MAX_DEPTH: usize = 64;
 
 pub(super) fn encode_json(json: &[u8], output: &mut Vec<u8>) -> Result<(), Error> {
-    let value: Value = serde_json::from_slice(json).map_err(|_| Error::Serialization)?;
+    let value: Value = serde_json::from_slice(json).map_err(Error::StateJson)?;
     encode_value(&value, output)
 }
 
@@ -228,6 +228,18 @@ mod tests {
         encode_json(b"[255,200,128,99]", &mut high).unwrap();
         assert_eq!(low.len(), 1 + 4 + 4);
         assert_eq!(high.len(), low.len());
+    }
+
+    #[test]
+    fn state_that_is_not_json_says_where_and_quotes_none_of_it() {
+        let error = encode_json(br#"{"k":secret}"#, &mut Vec::new()).unwrap_err();
+        let Error::StateJson(cause) = &error else {
+            panic!("unexpected {error:?}");
+        };
+        assert_eq!((cause.line(), cause.column()), (1, 6));
+        assert!(!format!("{error:?}").contains("secret"));
+        assert_eq!(error.to_string(), Error::Serialization.to_string());
+        assert!(error.may_clear());
     }
 
     #[test]

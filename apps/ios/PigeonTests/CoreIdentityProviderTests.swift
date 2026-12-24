@@ -6,7 +6,7 @@ import XCTest
 @testable import Pigeon
 
 private final class MemoryScopedKeyStore: KeyStore {
-  private enum StoreError: Error {
+  enum StoreError: Error {
     case unavailable
   }
 
@@ -182,6 +182,21 @@ final class CoreIdentityProviderTests: XCTestCase {
     XCTAssertFalse(rootKey.isValidSignature(signature, for: message))
     XCTAssertTrue(rootKey.isValidSignature(rootSignature, for: message))
     XCTAssertFalse(publicKey.isValidSignature(rootSignature, for: message))
+  }
+
+  func testAKeychainThatCannotBeReadIsNotASigningFailure() throws {
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
+    let factory = MemoryScopedKeyStoreFactory()
+    let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
+    let account = "identity.mls.mldsa65.seed"
+    (factory.makeStore(account: account) as? MemoryScopedKeyStore)?.isUnavailable = true
+
+    XCTAssertThrowsError(
+      try provider.sign(purpose: request(.mls), message: Data("message".utf8))
+    ) { error in
+      XCTAssertTrue(error is MemoryScopedKeyStore.StoreError, "unexpected \(error)")
+    }
   }
 
   func testClassicalMLSSeedIsNeverReadAsMLDSA() throws {

@@ -52,10 +52,10 @@ you close the client.
 `pigeon.updates` yields each update from the relay connections.
 `pigeon.drain_events` passes each pending event to `record` and acknowledges
 it after `record` returns. Make `record` write to your database, keyed by
-`event.id`, and skip an id that is already there. The first update is always
-`EVENTS_READY`, so the first drain picks up events left from the last run. [The
-event contract](events.md) lists every
-event.
+`event.id`, and skip an id that is already there. If your database fails, raise
+`StoreError` from `record`, and the event comes back on the next drain. The first
+update is always `EVENTS_READY`, so the first drain picks up events left from the
+last run. [The event contract](events.md) lists every event.
 
 ## Swap cards and send
 

@@ -217,7 +217,9 @@ final class SessionEngineTests: XCTestCase {
       try fixture.manager.send(
         "hi", attachments: [], includingLocation: false, answering: nil, to: contact)
     ) { error in
-      XCTAssertEqual(error as? AttachmentSendError, .requestPending)
+      guard case AttachmentSendError.requestPending = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
   }
 
