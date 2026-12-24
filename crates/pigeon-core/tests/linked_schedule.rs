@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Linked devices under random schedules of linking, removing, and writing,
-//! with items lost, repeated, and delivered out of order (ADR 0023).
+//! with items lost, repeated, and delivered out of order (ADR 0023). The items
+//! that open a chat are never lost: a device with no chat to a contact has no way
+//! to tell them of a removal.
 
 mod common;
 
@@ -11,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::chat::*;
 use common::devices::Devices;
 use common::linked::*;
+use common::snapshot;
 use pigeon_core::{ClientCommand, MemberId, PersonId, wire_proto as proto};
 use prost::Message;
 
@@ -124,9 +127,10 @@ impl Schedule {
             let mut items = self.devices.undelivered(from);
             while !items.is_empty() {
                 let (to, item) = items.swap_remove(self.random.below(items.len()));
+                let may_lose = is_lossy && self.has_open_chat(to, from);
                 let times = match self.random.below(10) {
                     0 if is_lossy => continue,
-                    1 if is_lossy => 0,
+                    1 if may_lose => 0,
                     2 => 2,
                     _ => 1,
                 };
@@ -143,6 +147,13 @@ impl Schedule {
                     .unwrap();
             }
         }
+    }
+
+    fn has_open_chat(&mut self, of: u8, with: u8) -> bool {
+        let chats = snapshot(self.devices.client(of)).pairwise_contacts;
+        chats
+            .iter()
+            .any(|chat| chat.member_id == member(with).as_bytes() && !chat.identity.is_empty())
     }
 
     fn check(&mut self) {

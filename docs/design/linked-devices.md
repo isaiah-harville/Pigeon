@@ -144,6 +144,10 @@ sends its statement again if they differ, at most once a day to each contact. A
 directory's stamps do the same job. A payload from a released client has no digest, so
 this also tells who can read a statement.
 
+Two cases stay open. A device that is removed gets one note, and never learns of it if that
+note is lost, because the remover drops the chat. And a device whose chat with a contact
+never opened cannot tell that contact anything; the person's other devices do.
+
 ## Linking a device
 
 ```text
