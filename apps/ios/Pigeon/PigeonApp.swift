@@ -244,6 +244,12 @@ struct PigeonApp: App {
     ) {
       Task { @MainActor in RemoteNotificationManager.shared.didFail(error) }
     }
+
+    func application(
+      _: UIApplication, didReceiveRemoteNotification push: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+      await RemoteNotificationManager.shared.onSilentPush?(push) == true ? .newData : .noData
+    }
   }
 #endif
 

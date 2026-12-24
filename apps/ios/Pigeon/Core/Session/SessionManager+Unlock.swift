@@ -10,6 +10,7 @@ extension SessionManager {
     isIdentityMoveFrozen = try makeSourceMoveJournal().requiresSourceFreeze(identity: identity)
     mediaStore = store.mediaStore()
     attachedStore = store
+    cloudHistory?.load(beside: store)
     history = nil
     restoreLoadedState(try persistence.attach(store))
     if isIdentityMoveFrozen {
@@ -121,6 +122,7 @@ extension SessionManager {
     preloadGroupSigningKeys()
     expireStaleDeliveries(now: Date())
     reconcileDeliveryStatuses(now: Date())
+    cloudHistory?.start(engine, in: self)
   }
 
   /// Opens the engine again once a cancelled move gives this phone its
@@ -138,6 +140,7 @@ extension SessionManager {
     engineUpdates?.cancel()
     engineUpdates = nil
     connections = nil
+    cloudHistory?.stop()
     engine?.close()
     engine = nil
     history?.engine.close()

@@ -50,6 +50,12 @@ final class ChatHistory {
     return held
   }
 
+  /// Up to when the user has read a chat, on any device.
+  func readUpTo(_ conversation: ConversationID) throws -> Date? {
+    try engine.historyReadUpToMs(conversation: conversation.inHistory)
+      .map(Date.init(unixMilliseconds:))
+  }
+
   /// Files a note for each row that changed since the last save, all or none.
   func save(direct: [Data: [ChatMessage]], groups: [Data: [GroupChatEntry]]) throws {
     var next = filed

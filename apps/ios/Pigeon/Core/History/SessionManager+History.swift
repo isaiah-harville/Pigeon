@@ -11,6 +11,10 @@ extension SessionManager {
 
   func show(_ contents: ChatHistory.Contents) {
     conversationStore.load(contents.direct)
+    showGroups(contents)
+  }
+
+  func showGroups(_ contents: ChatHistory.Contents) {
     for id in groupConversations.keys { groupConversations[id]?.messages = [] }
     for (id, entries) in contents.groups {
       groupConversations[id, default: GroupConversation(id: id)].messages = entries
@@ -122,6 +126,7 @@ extension SessionManager {
       try history.save(
         direct: conversationStore.persistedConversations,
         groups: groupConversations.mapValues(\.messages))
+      cloudHistory?.chatsChanged()
       return true
     } catch {
       return false

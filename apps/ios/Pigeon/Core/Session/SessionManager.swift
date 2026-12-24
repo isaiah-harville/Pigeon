@@ -54,6 +54,10 @@ final class SessionManager {
   /// Group messages and reactions of this phone that history does not have yet.
   @ObservationIgnored var echoes: [Data: Set<String>] = [:]
   @ObservationIgnored var attachedStore: EncryptedStore?
+  /// Nil in a build that cannot use iCloud.
+  @ObservationIgnored var cloudHistory = HistoryCloud.ofThisBuild.map { cloud in
+    CloudHistory(cloud, quiet: .seconds(5))
+  }
 
   @ObservationIgnored var coreIdentityProvider: CoreIdentityProvider?
   @ObservationIgnored var makeCoreIdentityProvider: (IdentityManager) -> CoreIdentityProvider =

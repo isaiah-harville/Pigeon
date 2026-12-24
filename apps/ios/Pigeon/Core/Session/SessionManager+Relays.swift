@@ -5,15 +5,16 @@ import PigeonClientSDK
 /// and closes here, so none can stay open while the user has Connectivity off,
 /// a move has frozen this phone, or a failed save has paused messaging.
 extension SessionManager {
-  private var mayUseRelays: Bool {
+  var mayConnect: Bool {
     ConnectivitySettings.isEnabled && isPersistenceHealthy && !isIdentityMoveFrozen
   }
 
   func applyConnectivity() {
-    if !mayUseRelays { attachmentTransfers.cancelAll() }
+    if !mayConnect { attachmentTransfers.cancelAll() }
     relayURLs = RelaySettings.urls().filter { !incompatibleRelayURLs.contains($0) }
     connections?.want(
-      EngineConnections.Wanted(isOn: mayUseRelays, relays: AppState.usable(relayURLs)))
+      EngineConnections.Wanted(isOn: mayConnect, relays: AppState.usable(relayURLs)))
+    cloudHistory?.resume()
   }
 
   /// Called after the engine started, stopped, or took other relays.
@@ -70,7 +71,7 @@ extension SessionManager {
 
   /// Contacts hear about one of these again only once it answers.
   func recheckIncompatibleRelays() {
-    guard mayUseRelays else { return }
+    guard mayConnect else { return }
     for url in incompatibleRelayURLs {
       Task { [weak self] in
         guard (try? await probeRelay(url: url.absoluteString)) != nil,
@@ -114,7 +115,7 @@ extension SessionManager {
   /// Called when the app comes back or the network changes, since iOS suspends
   /// sockets without telling them.
   func reconnectRelays() {
-    guard mayUseRelays, engine != nil else { return }
+    guard mayConnect, engine != nil else { return }
     connections?.reconnect()
   }
 }

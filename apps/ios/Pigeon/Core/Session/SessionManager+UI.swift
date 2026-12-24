@@ -17,6 +17,7 @@ extension SessionManager {
     drainMailboxSpool()
     readActiveConversation()
     reconnectRelays()
+    cloudHistory?.resume()
   }
   func dismissBanner() { presenter.dismissBanner() }
 

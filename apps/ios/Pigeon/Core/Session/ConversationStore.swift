@@ -12,6 +12,20 @@ final class ConversationStore {
     persistedConversations = loaded
   }
 
+  /// Takes on what disk holds now. What is never saved stays where it was.
+  func reload(_ loaded: [Data: [ChatMessage]]) {
+    var shown = loaded
+    for (id, messages) in conversations {
+      let saved = Set(persistedConversations[id]?.map(\.id) ?? [])
+      for message in messages where !saved.contains(message.id) {
+        let next = shown[id, default: []].firstIndex { $0.date > message.date }
+        shown[id, default: []].insert(message, at: next ?? shown[id, default: []].endIndex)
+      }
+    }
+    conversations = shown
+    persistedConversations = loaded
+  }
+
   func messages(for contactID: Data) -> [ChatMessage] { conversations[contactID] ?? [] }
 
   func lastNonSystem(for contactID: Data) -> ChatMessage? {

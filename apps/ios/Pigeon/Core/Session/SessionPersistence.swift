@@ -250,9 +250,10 @@ extension SessionPersistence {
     let coreWiped = coreStore.wipe()
     let mediaWiped = store.mediaStore()?.wipe() ?? false
     let movedWiped = store.companion(suffix: MovedEngineState.companionSuffix).wipe()
+    let cloudWiped = store.companion(suffix: CloudHistory.settingsSuffix).wipe()
     let engineWiped = wipeEngine(store.engineDirectory)
     return bulkWiped && cryptoWiped && transactionWiped && coreWiped && mediaWiped && movedWiped
-      && engineWiped
+      && cloudWiped && engineWiped
   }
 
   static func wipeEngine(_ directory: URL?) -> Bool {

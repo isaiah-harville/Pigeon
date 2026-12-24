@@ -1034,7 +1034,8 @@ reaches it unless they open the link.
 A host that embeds `pigeon-client` can ask the client to keep its messages
 ([ADR 0018](adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
 [design](design/multi-device-history.md)). It is off by default. The Pigeon app turns it
-on for this device alone, from 2.7.0. The terminal client keeps its own history.
+on for this device alone, from 2.7.0, and with iCloud only once the user asks for it. The
+terminal client keeps its own history.
 
 - Each message, edit, deletion, and read mark is sealed on its own with
   XChaCha20-Poly1305. The entry's name and key id are associated data, so a store
@@ -1045,8 +1046,9 @@ on for this device alone, from 2.7.0. The terminal client keeps its own history.
 - A host can file notes beside the messages. They are sealed in the same database and never
   leave the device. The app's hold delivery marks, and the whole of a message that history
   does not hold. The app writes nothing of what is said in an ephemeral chat. An edit made
-  after the chat stopped being ephemeral is sealed like any other text there, also when it
-  changes a message from before, though the app never shows it again after a relaunch.
+  after the chat stopped being ephemeral is sealed like any other text there. If it changes
+  a message from before, it stays on this device and never goes to a store, and the app does
+  not show it again after a relaunch.
 - A host can also put entries in a store that the user's other devices read, under
   a history key that those devices share. The history key opens entries and does
   nothing else. No other key is ever shared, except what a device needs to seal to
@@ -1055,9 +1057,17 @@ on for this device alone, from 2.7.0. The terminal client keeps its own history.
   `PigeonCloudHistory`: the user's private CloudKit database. The history key is the
   only Pigeon key that syncs, through iCloud Keychain, which is end-to-end encrypted
   with or without Advanced Data Protection. Without iCloud Keychain, or on another
-  Apple Account, a device gets new messages only. The Pigeon app does not use it, and
-  the checks `app-stays-off-icloud` and `only-history-keys-sync` in `xfmt.toml` refuse
-  CloudKit and synced Keychain items anywhere else.
+  Apple Account, a device gets new messages only. The Pigeon app reaches it through one file,
+  `HistoryCloud.swift`, and only in a build with the iCloud entitlement. The checks
+  `one-door-to-icloud`, `icloud-entitlement-and-container-match`, and
+  `only-history-keys-sync` in `xfmt.toml` refuse CloudKit and synced Keychain items
+  anywhere else.
+- In the app, iCloud history is off until the user turns it on, and the choice is sealed on
+  the phone. Unlocking and messaging never wait for iCloud. The app opens its history for
+  this device first and gives it the store afterwards. When the user stops syncing, a gate in
+  front of the store closes at once, so a sync that is under way sends nothing more. Deleting
+  the copy is written down before it starts, and goes on at the next launch if it was cut
+  short.
 - An imported edit or deletion counts only from the original's authenticated
   sender. An import never changes the text of a message that the device received
   itself, and never marks a contact as verified in person.
