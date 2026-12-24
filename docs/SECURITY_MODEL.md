@@ -1068,6 +1068,10 @@ terminal client keeps its own history.
   front of the store closes at once, so a sync that is under way sends nothing more. Deleting
   the copy is written down before it starts, and goes on at the next launch if it was cut
   short.
+- While iCloud history is on, the app also copies the photos and files it holds into the
+  history, where they are sealed like everything else. History holds none of what was said
+  in an ephemeral chat, so none of its files either. A phone that is nearly full copies no
+  files, so that it can still save messages.
 - An imported edit or deletion counts only from the original's authenticated
   sender. An import never changes the text of a message that the device received
   itself, and never marks a contact as verified in person.

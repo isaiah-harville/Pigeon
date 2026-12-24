@@ -181,10 +181,12 @@ extension SessionManager {
     }
     let transfer = EngineTransfer(
       engine: engine, store: store, progress: attachmentTransfers.reporter(for: attachment.id))
+    let place = historyPlace(of: attachment, at: location)
     attachmentTransfers.start(attachment.id) { [weak self] in
-      let state = await transfer.fetch(attachment)
+      let fetched = await transfer.fetch(attachment, keptAs: place)
       self?.attachmentTransfers.clearProgress([attachment.id])
-      self?.setAttachmentState(state, id: attachment.id, at: location)
+      if fetched.isInHistory { self?.markInHistory([attachment.id], at: location) }
+      self?.setAttachmentState(fetched.state, id: attachment.id, at: location)
     }
   }
 

@@ -42,8 +42,32 @@ extension SessionManager {
         .group(id), all: incoming.map(\.date), here: incoming.contains(where: \.isFromHere),
         in: history)
     }
+    lookAgainForMissingFiles()
     guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
+  }
+
+  /// A file that the relay dropped may be in history by now.
+  private func lookAgainForMissingFiles() {
+    for (contactID, messages) in conversationStore.persistedConversations {
+      for message in messages where message.attachments.contains(where: { $0.state == .missing }) {
+        lookAgain(at: .direct(contactID: contactID, messageID: message.id))
+      }
+    }
+    for (groupID, conversation) in groupConversations {
+      for entry in conversation.messages
+      where entry.attachments.contains(where: { $0.state == .missing }) {
+        lookAgain(at: .group(groupID: groupID, entryID: entry.id))
+      }
+    }
+  }
+
+  private func lookAgain(at location: AttachmentLocation) {
+    editAttachments(at: location) { list in
+      for index in list.indices where list[index].state == .missing {
+        list[index].state = .remote
+      }
+    }
   }
 
   /// A chat that got nothing on this phone was read elsewhere.

@@ -40,6 +40,8 @@ nonisolated struct MessageAttachment: Identifiable, Equatable, Codable, Sendable
   var thumbnail: Data
   var pointer: Data?
   var state: State
+  /// The user's sealed history has a copy, for their other devices.
+  var isInHistory = false
 
   var kind: Kind {
     if mediaType.hasPrefix("image/") { return .photo }
@@ -109,6 +111,7 @@ nonisolated extension MessageAttachment {
     thumbnail = try container.decode(Data.self, forKey: .thumbnail)
     pointer = try container.decodeIfPresent(Data.self, forKey: .pointer)
     state = try container.decode(State.self, forKey: .state)
+    isInHistory = try container.decodeIfPresent(Bool.self, forKey: .isInHistory) ?? false
     switch state {
     case .remote, .fetchFailed, .saveFailed, .missing:
       if let encoded = pointer, let decoded = try? PigeonAttachmentPointer(encoded: encoded) {

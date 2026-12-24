@@ -174,6 +174,8 @@ App `Core/`:
   every state, syncs, and deletes the copy. `HistoryCloud` is the one door to
   `PigeonCloudHistory`, and `HistoryGate` shuts it in the middle of a sync. An unlock opens
   history for this device first, so no iCloud state can hold it up.
+  `HistoryFiles` copies the phone's photos and files into history, a few at a time, once
+  iCloud history is on.
 - `Core/Engine/` — the one place that opens `MessagingClient` (`EngineLauncher`,
   `EngineVault`), maps its events (`EngineEvent`), turns its connections on and
   off (`EngineConnections`), and drains mail in the background
