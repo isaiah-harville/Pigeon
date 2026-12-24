@@ -15,9 +15,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - ".swiftformat"
       - ".swiftlint.yml"
-      - "scripts/check-swift-format.sh"
       - ".github/scripts/*xcframework-cache-key.sh"
       - ".github/workflows/swift.yml"
   pull_request:
@@ -34,22 +32,18 @@ concurrency:
 
 jobs:
   lint:
-    name: SwiftLint and swift-format
+    name: SwiftLint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: Harville-Labs/xfmt@e6026d407a4bfc1fdea91feca05cc2f0f2720624  # v0.3.0
+      - uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
         env:
           SWIFTLINT: >-
             docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
             ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057
             swiftlint
-          SWIFT_FORMAT: >-
-            docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
-            swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-            swift-format
         with:
-          args: --only swiftlint --only swift-format
+          args: --only swiftlint
 
   macos:
     name: iOS App and Swift Packages

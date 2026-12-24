@@ -371,11 +371,11 @@ deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
 `-derivedDataPath target/xcode`, so its output goes when the worktree does.
 
 `xfmt --check .` is every linter, format check, type check, and static check:
-Clippy, cargo-deny, `go vet`, SwiftLint, swift-format, `ty`, and the repository's
-own rules. `xfmt.toml` lists them, and the exceptions with their reasons. Add a
+Clippy, cargo-deny, `go vet`, SwiftLint, `ty`, and the repository's own
+rules. `xfmt.toml` lists them, and the exceptions with their reasons. Add a
 new one there, never beside it. `xfmt --check --only NAME .` runs one. The tools
 it needs are in [CONTRIBUTING.md](CONTRIBUTING.md). `xfmt .` formats every
-file, Swift through swift-format.
+file.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
