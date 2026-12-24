@@ -58,7 +58,7 @@ struct ChatsListView: View {
       }
     }
     .sheet(isPresented: $showMenu) { MenuView() }
-    .sheet(isPresented: $showCreateGroup) { CreateGroupView() }
+    .sheet(isPresented: $showCreateGroup) { CreateGroupView(draft: nil) }
     .sheet(isPresented: $showJoinGroup) {
       JoinGroupView { link in
         (try? session.requestGroupInviteJoin(link)) != nil

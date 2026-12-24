@@ -7,10 +7,12 @@ struct DeviceRemoval: Equatable {
   var alsoRemoved: [String] = []
   /// Contacts whose app may go on writing to the device.
   var notTold: [String] = []
-  /// Groups the device stays in, and keeps reading, for good.
-  var ownedGroups: [String] = []
+  /// Older groups the device owns. It keeps reading them for good.
+  var ownedGroups: [Data] = []
   /// Groups it stays in until an admin, or an admin's app, takes it out.
-  var otherGroups: [String] = []
+  var otherGroups: [Data] = []
+  /// Every open group it was in. It may know their invite links.
+  var sharedGroups: [Data] = []
 }
 
 enum DeviceRemovalError: Error {
@@ -79,7 +81,9 @@ extension SessionManager {
     return DeviceRemoval(
       alsoRemoved: others.map(\.shownName),
       notTold: Array(Set(notTold.map(\.displayName))).sorted(),
-      ownedGroups: stays.filter { removed.contains($0.owner) }.map(\.name),
-      otherGroups: stays.filter { !removed.contains($0.owner) }.map(\.name))
+      ownedGroups: stays.filter { !$0.holdsPeople && removed.contains($0.owner) }.map(\.groupID),
+      otherGroups: stays.filter { $0.holdsPeople || !removed.contains($0.owner) }.map(\.groupID),
+      sharedGroups: groups.filter { !$0.isClosed && $0.members.contains(where: removed.contains) }
+        .map(\.groupID))
   }
 }

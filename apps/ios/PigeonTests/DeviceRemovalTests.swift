@@ -77,11 +77,13 @@ extension SessionEngineTests {
 
     let iPad = try XCTUnwrap(alice.manager.otherOwnDevices.first)
     XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]).map(\.name), ["Theirs"])
+    let ids = Dictionary(uniqueKeysWithValues: alice.manager.groups.map { ($0.name, $0.groupID) })
+    let (mine, theirs) = (try XCTUnwrap(ids["Mine"]), try XCTUnwrap(ids["Theirs"]))
     XCTAssertEqual(
       try alice.manager.removeOwnDevice(iPad, keeping: []),
       DeviceRemoval(
-        alsoRemoved: ["Laptop", "Watch"], notTold: ["Bob"], ownedGroups: ["Theirs"],
-        otherGroups: ["Mine"]))
+        alsoRemoved: ["Laptop", "Watch"], notTold: ["Bob"], ownedGroups: [theirs],
+        otherGroups: [mine], sharedGroups: alice.manager.groups.map(\.groupID)))
   }
 
   /// A group that holds people takes the iPad out, and this phone is its owner then.
@@ -113,6 +115,50 @@ extension SessionEngineTests {
     ]
     alice.manager.absorbEngineEvents()
     XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]), [])
+  }
+
+  /// A closed group has no invite links left, and one that holds people drops the device.
+  func testOnlyOpenGroupsAreNamedForTheirInviteLinks() async throws {
+    let alice = try await makeFixture()
+    alice.manager.linksDevices = true
+    let bob = try await addPeer("Bob", to: alice)
+    linkThree(to: alice)
+    let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+    for name in ["Open", "Replaced", "Without it"] {
+      try await alice.manager.createGroup(name: name, memberIDs: [bob.id], relayURL: relay)
+    }
+    for index in alice.state.groups.indices where alice.state.groups[index].name != "Without it" {
+      alice.state.groups[index].members.append(device(1).hexEncoded)
+      if alice.state.groups[index].name == "Replaced" {
+        alice.state.groupUpgrades[alice.state.groups[index].groupId] = .fake(.upgraded)
+      }
+    }
+    alice.manager.absorbEngineEvents()
+    let iPad = try XCTUnwrap(alice.manager.otherOwnDevices.first)
+    let removal = try alice.manager.removeOwnDevice(iPad, keeping: [])
+    let named = alice.manager.groups.filter { removal.sharedGroups.contains($0.groupID) }
+    XCTAssertEqual(named.map(\.name), ["Open"])
+  }
+
+  func testANewGroupStartsWithTheContactsOfTheOldOneAndNamesTheRest() async throws {
+    let alice = try await makeFixture()
+    let bob = try await addPeer("Bob", to: alice)
+    let carol = try await addPeer("Carol", to: alice)
+    linkThree(to: alice)
+    let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+    try await alice.manager.createGroup(name: "Birds", memberIDs: [bob.id], relayURL: relay)
+    let stranger = device(9)
+    alice.state.groups[0].members += [device(1).hexEncoded, stranger.hexEncoded]
+    alice.manager.absorbEngineEvents()
+
+    let birds = try XCTUnwrap(alice.manager.groups.first)
+    XCTAssertEqual(
+      alice.manager.newGroupDraft(from: birds, adding: carol.id),
+      NewGroupDraft(
+        id: birds.groupID, name: "Birds", members: [bob.id, carol.id],
+        missing: ["Member 090909"]))
+    alice.manager.blockGroupMember(stranger)
+    XCTAssertEqual(alice.manager.newGroupDraft(from: birds, adding: nil).missing, [])
   }
 
   func testAPhoneThatWasRemovedSaysSo() async throws {

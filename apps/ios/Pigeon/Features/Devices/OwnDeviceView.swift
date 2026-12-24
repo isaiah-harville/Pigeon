@@ -72,11 +72,20 @@ struct OwnDeviceView: View {
   }
 
   private var ownedGroupsSection: some View {
-    Section {
-      ProblemText(
-        "It stays in \(ownedGroups.map(\.name).formatted()) and keeps reading what is written "
-          + "there. It owns the group, and nobody can take the owner out of an older group. "
-          + "Make a new group without it.")
+    let upgradable = ownedGroups.filter(\.canBeUpgraded)
+    let stuck = ownedGroups.filter { !$0.canBeUpgraded }
+    return Section {
+      if !upgradable.isEmpty {
+        ProblemText(
+          "It owns \(upgradable.map(\.name).formatted()) and stays there when you remove it. "
+            + "Upgrade the group here afterwards, and the new one leaves it out.")
+      }
+      if !stuck.isEmpty {
+        ProblemText(
+          "It stays in \(stuck.map(\.name).formatted()) and keeps reading what is written "
+            + "there. It owns the group, and nobody can take the owner out of an older group. "
+            + "Make a new group without it.")
+      }
     }
   }
 
@@ -110,59 +119,6 @@ struct OwnDeviceView: View {
       removal = try session.removeOwnDevice(device, keeping: chosen)
     } catch {
       self.error = "Pigeon could not remove the device. Try again."
-    }
-  }
-}
-
-private struct RemovedDeviceSections: View {
-  let removal: DeviceRemoval
-  let syncsHistory: Bool
-
-  var body: some View {
-    Section {
-      Label("Removed", systemImage: "checkmark.circle.fill")
-      if !removal.alsoRemoved.isEmpty {
-        LabeledContent("Removed with it", value: removal.alsoRemoved.formatted())
-      }
-    } footer: {
-      Text("Contacts stop writing to it as soon as their app hears of it.")
-    }
-    if !removal.ownedGroups.isEmpty {
-      Section("Still reads these groups") {
-        ForEach(removal.ownedGroups, id: \.self) { Text($0) }
-        ProblemText(
-          "It owns them, and nobody can take the owner out of an older group. Make a new group "
-            + "without it.")
-      }
-    }
-    if !removal.otherGroups.isEmpty {
-      Section {
-        ForEach(removal.otherGroups, id: \.self) { Text($0) }
-      } header: {
-        Text("Still in these groups for now")
-      } footer: {
-        Text(
-          "Until an admin takes it out, it can read them. An admin's Pigeon may do that by itself. "
-            + "Ask one, to be sure.")
-      }
-    }
-    if !removal.notTold.isEmpty {
-      Section {
-        ForEach(removal.notTold, id: \.self) { Text($0) }
-      } header: {
-        Text("Tell these contacts yourself")
-      } footer: {
-        Text(
-          "Their Pigeon is too old to follow the change and may go on writing to the removed "
-            + "device. Tell them another way.")
-      }
-    }
-    if syncsHistory {
-      Section("iCloud") {
-        Text(
-          "Pigeon uses a new key for your history from here on. Remove the device from your "
-            + "Apple Account in Settings too, or it can still get that key.")
-      }
     }
   }
 }
