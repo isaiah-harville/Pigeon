@@ -14,7 +14,7 @@ nonisolated extension ChatMessage: HistoryRow {
     var systemText: String?
     var attachments: [AttachmentMark] = []
 
-    /// A message without a note is one that another of the user's devices sent.
+    /// What a message without a note is.
     static let defaultDelivery = DeliveryStatus.sent
   }
 
@@ -43,15 +43,17 @@ nonisolated extension ChatMessage: HistoryRow {
 
   init?(_ message: HistoryMessage, contactName: String) {
     guard let sender = Data(hexEncoded: message.message.sender) else { return nil }
+    let kept = KeptRow(message)
     self.init(
-      mine: message.mine, text: "", delivery: message.mine ? Mark.defaultDelivery : nil,
+      mine: message.mine, text: "",
+      delivery: message.mine && !kept.isFromElsewhere ? Mark.defaultDelivery : nil,
       system: false)
+    self.kept = kept
     id = Self.historyID(applicationID: message.message.messageId, sender: sender)
     date = Date(unixMilliseconds: message.recordedAtMs)
     if !mine, message.sentAtMs != 0 {
       sentAt = min(Date(unixMilliseconds: message.sentAtMs), date)
     }
-    kept = KeptRow(message: message.message)
     read(message.body, contactName: contactName)
     guard !deletedForEveryone else { return }
     personalReaction = message.reactions.first(where: \.mine)?.emoji

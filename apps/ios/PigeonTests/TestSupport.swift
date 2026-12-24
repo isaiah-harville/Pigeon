@@ -76,6 +76,7 @@ func wipeStoreFamily(_ store: EncryptedStore) {
   store.companion(suffix: ".transaction").wipe()
   store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
   store.companion(suffix: MovedEngineState.companionSuffix).wipe()
+  store.companion(suffix: CloudHistory.settingsSuffix).wipe()
   _ = store.mediaStore()?.wipe()
   _ = SessionPersistence.wipeEngine(store.engineDirectory)
 }

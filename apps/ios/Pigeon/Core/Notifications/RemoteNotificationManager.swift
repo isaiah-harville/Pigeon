@@ -15,6 +15,9 @@
       didSet { if let deviceToken { onToken?(deviceToken) } }
     }
 
+    /// Whether anyone took the push in.
+    var onSilentPush: (([AnyHashable: Any]) async -> Bool)?
+
     func enable() {
       let center = UNUserNotificationCenter.current()
       center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in

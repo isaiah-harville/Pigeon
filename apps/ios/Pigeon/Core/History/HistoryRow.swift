@@ -4,6 +4,8 @@ import PigeonClientSDK
 /// The message in the client's history that a row on screen shows.
 nonisolated struct KeptRow: Equatable {
   let message: HistoryMessageRef
+  /// Another device of the user's sent or received it.
+  var isFromElsewhere = false
   /// The row says something history does not, so its note holds all of it.
   var differs = false
 }
@@ -41,15 +43,17 @@ nonisolated struct RowNote<Row: HistoryRow>: Codable, Equatable {
     if self.row == nil, mark == nil, place == nil { return nil }
   }
 
-  /// The row this note and history's `message` describe together.
+  /// The row this note and history's `message` describe together. Nil when
+  /// history held the message and the user has deleted it, here or elsewhere.
   func row(on message: Row?) -> Row? {
     guard var held = message else {
-      guard var row else { return nil }
+      guard var row, !differs else { return nil }
       row.kept = nil
       return row
     }
     if var row, differs {
-      row.kept = held.kept.map { KeptRow(message: $0.message, differs: true) }
+      row.kept = held.kept
+      row.kept?.differs = true
       return row
     }
     if let mark = mark ?? row?.mark { held.take(mark) }
@@ -99,6 +103,12 @@ nonisolated extension MessageEditHistory {
     guard versions.count > 1 else { return nil }
     self.init(editedAt: date)
     for version in versions.dropLast() { record(previous: version, editedAt: date) }
+  }
+}
+
+nonisolated extension KeptRow {
+  init(_ message: HistoryMessage) {
+    self.init(message: message.message, isFromElsewhere: message.origin != .thisDevice)
   }
 }
 

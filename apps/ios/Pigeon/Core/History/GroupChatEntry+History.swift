@@ -64,7 +64,7 @@ nonisolated extension GroupChatEntry: HistoryRow {
     self.init(
       id: message.message.messageId, sender: sender, mine: message.mine, content: content)
     self.date = date
-    kept = KeptRow(message: message.message)
+    kept = KeptRow(message)
     (edits, linkPreview, attachments) = received
     guard content != .deletedForEveryone else { return }
     for reaction in message.reactions {

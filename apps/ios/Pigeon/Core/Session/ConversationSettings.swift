@@ -126,6 +126,12 @@ nonisolated struct ConversationSettingsBook: Equatable {
     return true
   }
 
+  /// The user read up to `date` on another device.
+  mutating func noteRead(_ id: ConversationID, upTo date: Date) {
+    guard self[id].lastReadAt.map({ $0 < date }) ?? true else { return }
+    update(id) { $0.lastReadAt = date }
+  }
+
   mutating func markUnread(_ id: ConversationID) {
     update(id) { $0.markedUnread = true }
   }

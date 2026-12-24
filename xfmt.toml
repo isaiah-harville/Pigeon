@@ -132,20 +132,32 @@ git grep --untracked -nP -e '(?i:synchronizable)' \
 """
 
 [[check]]
-name = "app-stays-off-icloud"
-message = "Leave iCloud to sdks/swift/Sources/PigeonCloudHistory. The Pigeon app keeps its history on this device, with `useHistory(option: .thisDevice)` (docs/design/app-devices-and-history.md)."
-paths = [
-  "/apps/ios/**/*.swift",
-  "/apps/ios/**/*.pbxproj",
-  "/apps/ios/**/*.entitlements",
-  "/sdks/swift/Sources/**/*.swift",
-]
+name = "one-door-to-icloud"
+message = "Go through `HistoryCloud`. Only apps/ios/Pigeon/Core/CloudHistory/HistoryCloud.swift may name PigeonCloudHistory or CloudKit, or give the client a store, so that what leaves the phone leaves in one place (docs/SECURITY_MODEL.md, section 5.12)."
+paths = ["/apps/ios/**/*.swift", "/apps/ios/**/*.entitlements", "/sdks/swift/Sources/**/*.swift"]
 run = """
 git grep --untracked -nE \
-  'CloudKit|PigeonCloudHistory|icloud-|\\.useHistory\\(($|[^o]|option: ([^.]|\\.[^t]))|\\.use(Shared|BackedUp)History' -- \
-  'apps/ios/*.swift' 'apps/ios/*.pbxproj' 'apps/ios/*.entitlements' 'sdks/swift/Sources/*.swift' \
+  'CloudKit|PigeonCloudHistory|ubiquity|\\.useHistory\\(($|[^o]|option: ([^.]|\\.[^t]))|\\.use(Shared|BackedUp)History' -- \
+  'apps/ios/*.swift' 'sdks/swift/Sources/*.swift' 'apps/ios/*.entitlements' \
+  ':!apps/ios/Pigeon/Core/CloudHistory/HistoryCloud.swift' \
+  ':!apps/ios/Pigeon/Pigeon.entitlements' \
   ':!sdks/swift/Sources/PigeonCloudHistory/' \
   ':!sdks/swift/Sources/PigeonClientSDK/HistoryStore.swift'
+[ $? -eq 1 ]
+"""
+
+[[check]]
+name = "icloud-entitlement-and-container-match"
+message = "Name the same CloudKit container in Pigeon.entitlements and as `PigeonHistoryContainer` in Info.plist, or in neither. CloudKit ends an app that opens a container it has no entitlement for. The app may use no other iCloud service, and an extension none."
+paths = ["/apps/ios/**/*.entitlements", "/apps/ios/**/Info.plist"]
+run = """
+container='iCloud\\.com\\.isaiah-harville\\.Pigeon\\.history'
+entitled=$(grep -c "<string>$container</string>" apps/ios/Pigeon/Pigeon.entitlements)
+shown=$(grep -A1 '<key>PigeonHistoryContainer</key>' apps/ios/Pigeon/Info.plist | grep -c "<string>$container</string>")
+marked=$(grep -c 'PigeonHistoryContainer' apps/ios/Pigeon/Info.plist)
+services=$(grep -cE 'icloud-|iCloud|CloudKit|CloudDocuments|ubiquity' apps/ios/Pigeon/Pigeon.entitlements)
+[ "$entitled" = "$shown" ] && [ "$shown" = "$marked" ] && [ "$services" = $((entitled * 4)) ] || exit 1
+git grep --untracked -nE 'icloud-|iCloud|CloudKit' -- 'apps/ios/*.entitlements' ':!apps/ios/Pigeon/Pigeon.entitlements'
 [ $? -eq 1 ]
 """
 

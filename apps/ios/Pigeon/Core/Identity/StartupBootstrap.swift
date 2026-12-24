@@ -142,6 +142,9 @@ enum StartupBootstrap {
       RemoteNotificationManager.shared.onToken = { [weak session] token in
         session?.setPushToken(token)
       }
+      RemoteNotificationManager.shared.onSilentPush = { [weak session] push in
+        await session?.cloudHistory?.received(push) == true
+      }
       startPushWakeups()
     #endif
     session.drainWhileLocked()

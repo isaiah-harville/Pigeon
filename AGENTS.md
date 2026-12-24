@@ -100,10 +100,9 @@ deleted; do not reintroduce it.
   releases, tagged `ios-v<version>`.
   A second library in the package, `PigeonCloudHistory`, keeps sealed history in the
   user's private CloudKit database (`CloudHistoryStore`) under keys in iCloud Keychain
-  (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. The
-  Pigeon app keeps its history on the device, and `app-stays-off-icloud` in `xfmt.toml`
-  refuses more until iCloud history ships
-  ([plan](docs/design/app-devices-and-history.md)).
+  (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. In
+  the Pigeon app only `Core/CloudHistory/HistoryCloud.swift` may name it, which
+  `one-door-to-icloud` in `xfmt.toml` checks.
 - `crates/pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
   every 1:1 relay item: the packet and the recipient-addressed session envelope.
   It carries opaque ciphertext and performs no cryptography, so every client
@@ -166,11 +165,15 @@ App `Core/`:
   History records `DirectChatEvent` and `GroupChatEvent` (`ChatEvent.swift`), which
   the app owns, and names every person by member id. An event is saved before the
   engine gets its `ack`, and an event id seen before changes nothing.
-- `Core/History/` — the app's messages in the SDK's history, on this device only.
+- `Core/History/` — the app's messages in the SDK's history.
   `ChatHistory` reads and writes it, and a note (`RowNote`) holds what only this phone
   knows of a message, such as its delivery. For a message that history holds, the app
   shows what history says and applies no rule of its own. `HistoryMove` moves the
   messages of versions before 2.7.0, once, at an unlock.
+- `Core/CloudHistory/` — iCloud history. `CloudHistory` holds the user's choice and
+  every state, syncs, and deletes the copy. `HistoryCloud` is the one door to
+  `PigeonCloudHistory`, and `HistoryGate` shuts it in the middle of a sync. An unlock opens
+  history for this device first, so no iCloud state can hold it up.
 - `Core/Engine/` — the one place that opens `MessagingClient` (`EngineLauncher`,
   `EngineVault`), maps its events (`EngineEvent`), turns its connections on and
   off (`EngineConnections`), and drains mail in the background
