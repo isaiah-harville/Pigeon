@@ -15,6 +15,7 @@ use proto::GroupPolicyChangeKind as Kind;
 
 use super::{HeldNote, key, member};
 use crate::client::group_devices::{ADMIN_STEP, FIRST_RETRY, MAX_WAIT, Synced};
+use crate::client::group_upgrade::is_upgraded;
 use crate::client::{Client, ClientError, Contact, Group, now_ms};
 
 /// The next change in one group, and when it is made.
@@ -103,9 +104,22 @@ impl Client {
         Ok(())
     }
 
-    pub(super) fn groups_of_devices(&self) -> Result<Vec<Group>, ClientError> {
-        let mut groups = self.groups()?;
+    fn groups_of_devices(&self) -> Result<Vec<Group>, ClientError> {
+        let mut groups = self.open_groups()?;
         groups.retain(|group| group.persons.is_empty());
+        Ok(groups)
+    }
+
+    /// The groups that no other one has taken the place of.
+    pub(super) fn open_groups(&self) -> Result<Vec<Group>, ClientError> {
+        let states = self.snapshot()?.groups;
+        let upgraded: Vec<_> = states
+            .iter()
+            .filter(|state| is_upgraded(state))
+            .map(|state| hex::encode(&state.group_id))
+            .collect();
+        let mut groups = self.groups()?;
+        groups.retain(|group| !upgraded.contains(&group.group_id));
         Ok(groups)
     }
 

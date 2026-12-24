@@ -7,7 +7,7 @@ impl Client {
     /// Finishes what stopped part way because the host's key store could not
     /// be read: a change to a contact, telling contacts about new relays,
     /// delivery receipts for group messages, a change of someone's devices in a
-    /// group, or a send that history had noted.
+    /// group, a group's upgrade, or a send that history had noted.
     /// A host with its own key store calls it when the keys are readable
     /// again, such as after an unlock. While they are not, it leaves them for
     /// the next call and succeeds. Returns whether a relay was refused an
@@ -18,6 +18,7 @@ impl Client {
             Self::finish_contact_step,
             Self::finish_announcing_move,
             Self::finish_sends,
+            Self::resume_group_upgrades,
         ] {
             match finish(self) {
                 Err(error) if error.needs_keys() => return Ok(false),

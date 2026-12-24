@@ -36,7 +36,7 @@ pub(super) fn device(me: SigningPublicKey) -> Members {
 
 pub(super) struct GroupWorld {
     pub(super) devices: Devices,
-    coordinator: Coordinator,
+    pub(super) coordinator: Coordinator,
     commits: Vec<(Receipt, Vec<u8>)>,
     entries: Vec<(usize, Vec<u8>)>,
     /// Each Welcome with how many entries the log had by then.
