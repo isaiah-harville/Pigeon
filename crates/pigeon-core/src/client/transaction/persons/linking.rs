@@ -13,6 +13,7 @@ use super::{contact_position, own_account};
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::pairwise::retire_contact;
 use crate::directory::{
     AccountName, LinkError, LinkedDevices, NewLink, consent_transcript, link_transcript,
 };
@@ -82,7 +83,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<(), Error> {
         let member = MemberId::from_bytes(&tell.member_id)?;
         let note = tell.note.clone().ok_or(Error::MalformedBundle)?;
-        self.stage_link_note(&tell.note_id, &member, note, candidate, output)
+        self.stage_link_note(&tell.note_id, &member, note, candidate, output)?;
+        if tell.ends_chat {
+            let index = contact_position(candidate, &member).ok_or(Error::InvalidKey)?;
+            retire_contact(candidate, index)?;
+        }
+        Ok(())
     }
 
     fn stage_link_note(

@@ -42,6 +42,8 @@ impl Random {
 struct Schedule {
     devices: Devices,
     random: Random,
+    /// Only the first device removes others, so everyone must agree at the end.
+    is_calm: bool,
     now_ms: i64,
     linked: BTreeSet<u8>,
     unused: Vec<u8>,
@@ -59,6 +61,7 @@ impl Schedule {
         Self {
             devices,
             random: Random(seed),
+            is_calm: seed.is_multiple_of(2),
             now_ms: 1,
             linked: BTreeSet::from([FIRST]),
             unused: vec![2, 3, 4, 5, 6],
@@ -102,7 +105,8 @@ impl Schedule {
             }
             2 if own.len() > 1 => {
                 let gone = self.random.one_of(&own);
-                if gone != by && self.devices.unlink(by, gone, &own).is_ok() {
+                let may_remove = gone != by && (by == FIRST || !self.is_calm);
+                if may_remove && self.devices.unlink(by, gone, &own).is_ok() {
                     self.removed.insert(gone, by);
                 }
             }

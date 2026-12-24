@@ -14,12 +14,41 @@ impl ClientCommand {
         device: MemberId,
         note: proto::link_note::Body,
     ) -> Result<Self, Error> {
-        Self::from_body(
+        Self::linking_note(command_id.into(), note_id.into(), device, note, false)
+    }
+
+    /// Tells a device that it will not be linked. With `ends_chat` the chat with
+    /// it goes too.
+    pub fn cancel_link(
+        command_id: impl Into<String>,
+        note_id: impl Into<String>,
+        device: MemberId,
+        ends_chat: bool,
+    ) -> Result<Self, Error> {
+        let cancelled = proto::link_note::Body::Cancelled(proto::LinkCancelled {});
+        Self::linking_note(
             command_id.into(),
+            note_id.into(),
+            device,
+            cancelled,
+            ends_chat,
+        )
+    }
+
+    fn linking_note(
+        command_id: String,
+        note_id: String,
+        device: MemberId,
+        note: proto::link_note::Body,
+        ends_chat: bool,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id,
             proto::client_command::Body::TellLinkingDevice(proto::TellLinkingDevice {
-                note_id: note_id.into(),
+                note_id,
                 member_id: device.as_bytes().to_vec(),
                 note: Some(proto::LinkNote { body: Some(note) }),
+                ends_chat,
             }),
         )
     }

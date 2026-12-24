@@ -98,6 +98,11 @@ pub enum PersonId {
 }
 
 impl PersonId {
+    /// The person whose devices vouch for each other, `first` before the others.
+    pub fn of_linked(first: &MemberId) -> Self {
+        AccountName::linked(first).person_id()
+    }
+
     /// 32 bytes for an account, and the 48 of its member id for a device.
     pub fn to_bytes(&self) -> Vec<u8> {
         match self {

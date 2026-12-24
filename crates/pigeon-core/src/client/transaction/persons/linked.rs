@@ -51,6 +51,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.link_notes_from = from;
     }
 
+    /// Contacts whose app never said that it reads linked devices. A removal
+    /// may not reach them.
+    pub fn contacts_not_reading_links(&self) -> Result<Vec<MemberId>, Error> {
+        let own = own_account(&self.state)?.map(|own| own.to_proto());
+        let contacts = self.state.pairwise_contacts.iter().filter(|contact| {
+            contact.relationship == CONTACT
+                && !contact.reads_linked_devices
+                && (own.is_none() || contact.claimed_account != own)
+        });
+        contacts
+            .map(|contact| MemberId::from_bytes(&contact.member_id))
+            .collect()
+    }
+
     /// The other half of the digest check: what this client holds about the
     /// contact's linked devices, for the contact to compare.
     pub(in crate::client::transaction) fn links_held(

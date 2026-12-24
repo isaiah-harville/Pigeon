@@ -221,6 +221,40 @@ fn a_client_that_does_not_read_linked_devices_keeps_chatting_with_the_one_it_kno
 }
 
 #[test]
+fn a_linked_device_asks_a_contact_who_cannot_know_it_and_a_lone_device_may_not() {
+    let mut devices = alone(&[PHONE, TABLET, LAPTOP]);
+    devices.enter(BOB, client(BOB));
+    devices.befriend(PHONE, BOB);
+    devices.link(PHONE, TABLET, PHONE);
+    let introduce = |devices: &mut Devices, from: u8, text: &str| {
+        devices.register(from, BOB);
+        let to = PersonId::Device(member(BOB));
+        let card = card_of(from).encode();
+        devices.run(from, |id| {
+            ClientCommand::send_to_person(id, to, application(text, message(text)), vec![], card)
+        })
+    };
+    introduce(&mut devices, TABLET, "a request").unwrap();
+    devices.settle();
+
+    let asked = devices
+        .events(BOB)
+        .into_iter()
+        .find_map(|event| match event {
+            Body::DirectApplicationReceived(received) => Some(received),
+            _ => None,
+        });
+    assert_eq!(asked.unwrap().sender_contact_card, card_of(TABLET).encode());
+    assert_eq!(
+        devices.state_of(BOB, TABLET).relationship,
+        proto::PairwiseRelationship::IncomingRequest as i32
+    );
+
+    let refused = introduce(&mut devices, LAPTOP, "no");
+    assert!(matches!(refused, Err(Error::InvalidSignature)));
+}
+
+#[test]
 fn a_block_of_one_device_holds_for_a_stranger_who_is_the_same_person() {
     let mut devices = alone(&[PHONE, TABLET, BOB]);
     devices.befriend(PHONE, BOB);

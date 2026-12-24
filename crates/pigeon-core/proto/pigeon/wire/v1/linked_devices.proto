@@ -81,6 +81,8 @@ message TellLinkingDevice {
   string note_id = 1;
   bytes member_id = 2;
   LinkNote note = 3;
+  // Deletes the chat with the device, once the note is ready to send.
+  bool ends_chat = 4;
 }
 
 // New device: agrees to be linked by member_id to the person whose first device
