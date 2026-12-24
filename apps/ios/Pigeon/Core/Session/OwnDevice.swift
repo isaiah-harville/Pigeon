@@ -3,7 +3,7 @@ import PigeonClientSDK
 
 /// One of the user's devices. It is kept after it was removed, because what it
 /// sent is still the user's.
-nonisolated struct OwnDevice: Identifiable, Equatable, Codable, Sendable {
+nonisolated struct OwnDevice: Identifiable, Hashable, Codable, Sendable {
   /// The device's member id.
   let id: Data
   var name: String

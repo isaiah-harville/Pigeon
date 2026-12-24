@@ -55,5 +55,25 @@ nonisolated extension FakeEngine {
   func readLinkedDevices() throws { throw noLinking }
   func scanLink(scanned _: String) throws { throw noLinking }
   func scanLinkAsNew(scanned _: String) throws { throw noLinking }
-  func unlinkDevice(device _: String, keep _: [String]) throws -> Unlinked { throw noLinking }
+  func unlinkDevice(device: String, keep: [String]) throws -> Unlinked {
+    try edit { state in
+      guard state.linkedDevices.contains(where: { $0.device == device }) else { throw noLinking }
+      let linkers = Dictionary(
+        uniqueKeysWithValues: state.linkedDevices.map { ($0.device, $0.linkedBy) })
+      func way(to device: String) -> [String] {
+        Array(sequence(first: device) { linkers[$0] ?? nil })
+      }
+      let ownWay = state.linkedDevices.first(where: \.isThisDevice).map { way(to: $0.device) } ?? []
+      let gone = state.linkedDevices.map(\.device).filter { other in
+        other == device
+          || !keep.contains(other) && !ownWay.contains(other) && way(to: other).contains(device)
+      }
+      state.linkedDevices.removeAll { gone.contains($0.device) }
+      return Unlinked(
+        devices: gone,
+        stillInGroups: state.groups.filter { !Set($0.members).isDisjoint(with: gone) }
+          .map(\.groupId),
+        notTold: state.contactsNotReadingLinks)
+    }
+  }
 }

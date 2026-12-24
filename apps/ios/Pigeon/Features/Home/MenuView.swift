@@ -32,10 +32,10 @@ struct MenuView: View {
 
   @ViewBuilder
   private var historySection: some View {
-    if let history = session.cloudHistory {
+    if session.cloudHistory != nil || session.linksDevices {
       Section {
         NavigationLink {
-          DevicesAndHistoryView(history: history)
+          DevicesAndHistoryView()
         } label: {
           Label("Devices and history", systemImage: "clock.arrow.circlepath")
         }

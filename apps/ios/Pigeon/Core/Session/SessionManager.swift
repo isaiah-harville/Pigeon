@@ -27,6 +27,8 @@ final class SessionManager {
   var activeConversationIDs: Set<Data> = []
   var blockedContacts: [BlockedContact] = []
   var ownDevices: [OwnDevice] = []
+  /// Whether this app offers to link devices.
+  @ObservationIgnored var linksDevices = DeviceLinking.isOn
   var conversationSettings = ConversationSettingsBook()
   var myName: String = ""
   var log: [String] = []
