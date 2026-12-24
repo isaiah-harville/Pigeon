@@ -36,9 +36,9 @@ impl Word {
 /// cards: those are for people who have a chat with the devices.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpokenDevices {
-    devices: LinkedDevices,
-    said_by: MemberId,
-    signature: Signature,
+    pub(super) devices: LinkedDevices,
+    pub(super) said_by: MemberId,
+    pub(super) signature: Signature,
 }
 
 impl SpokenDevices {
@@ -166,7 +166,7 @@ impl SpokenDevices {
     }
 }
 
-fn read_signature(bytes: &[u8]) -> Result<Signature, LinkError> {
+pub(super) fn read_signature(bytes: &[u8]) -> Result<Signature, LinkError> {
     Signature::from_bytes(bytes).map_err(|_| LinkError::Malformed("a signature is not valid"))
 }
 

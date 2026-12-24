@@ -5,6 +5,7 @@ package pigeon.wire.v1;
 import "pigeon/wire/v1/client.proto";
 import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
+import "pigeon/wire/v1/group_upgrade.proto";
 import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/pairwise.proto";
 import "pigeon/wire/v1/person.proto";
@@ -65,6 +66,7 @@ message ClientCheckpoint {
   // another person.
   bytes link_consent_first_member_id = 38;
   bytes link_consent_linked_by = 39;
+  repeated PendingGroupUpgrade pending_group_upgrades = 40;
 }
 
 message WaitingGroupWelcome {

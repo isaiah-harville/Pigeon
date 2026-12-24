@@ -360,6 +360,13 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
             check_exact_group_id(&refusal.group_id)?;
             check_exact_group_id(&refusal.signer_id)?;
         }
+        proto::client_command::Body::UpgradeGroup(start) => {
+            check_exact_group_id(&start.group_id)?;
+            check_exact_identity(&start.coordinator_public_key)?;
+        }
+        proto::client_command::Body::CancelGroupUpgrade(cancel) => {
+            check_exact_group_id(&cancel.group_id)?
+        }
         proto::client_command::Body::CloseFormerGroupMailbox(close) => {
             check_exact_group_id(&close.group_id)?;
             check_exact_group_id(&close.coordination_id)?;

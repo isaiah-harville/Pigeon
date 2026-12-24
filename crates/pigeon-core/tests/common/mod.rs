@@ -11,6 +11,7 @@ pub mod invite;
 pub mod linked;
 pub mod lost_admins;
 pub mod order;
+pub mod upgrades;
 pub mod welcome;
 
 use std::collections::HashMap;
@@ -31,6 +32,8 @@ pub struct TestIdentity {
     pub mls: SigningKeypair,
     pub capability: SigningKeypair,
     pub recovery: SigningKeypair,
+    /// Only the root key can be used.
+    pub is_locked: bool,
 }
 
 impl TestIdentity {
@@ -40,6 +43,7 @@ impl TestIdentity {
             mls: SigningKeypair::from_seed(&[byte.wrapping_add(64); 32]),
             capability: SigningKeypair::from_seed(&[byte.wrapping_add(96); 32]),
             recovery: SigningKeypair::from_seed(&[byte.wrapping_add(128); 32]),
+            is_locked: false,
         }
     }
 
@@ -71,6 +75,9 @@ impl SecureIdentity for TestIdentity {
     }
 
     fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
+        if self.is_locked && purpose != IdentityPurpose::Root {
+            return Err(IdentityError::Unavailable);
+        }
         Ok(self.key(purpose)?.sign(message))
     }
 }

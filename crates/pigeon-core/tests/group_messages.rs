@@ -14,6 +14,7 @@ fn send(sender: &mut EngineMember, body: &[u8], sent_at: i64) -> GroupCiphertext
             &sender.identity,
             &mut sender.storage,
             GroupApplication::text(body.to_vec(), None, Vec::new(), sent_at),
+            false,
         )
         .unwrap()
 }

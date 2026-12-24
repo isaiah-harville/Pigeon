@@ -152,6 +152,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .drain(..fitting)
                 .collect();
             let kept = candidate.pending_group_welcomes[index].clone();
+            if self.stage_welcome_in_replaced_group(&kept, &copies, candidate, output)? {
+                continue;
+            }
             for copy in copies {
                 if self.stage_welcome_through_member(&kept, &copy, candidate, output)? {
                     continue;

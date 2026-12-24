@@ -148,7 +148,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
     /// How this device joins a group whose persons are `directory`'s. It is one of
     /// devices for whoever does not know that directory.
-    fn own_support(
+    pub(in crate::client::transaction) fn own_support(
         &self,
         state: &proto::ClientCheckpoint,
         directory: &str,

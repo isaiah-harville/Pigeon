@@ -130,6 +130,7 @@ fn is_well_formed(stored: &proto::StoredPerson) -> bool {
             .former_ids
             .iter()
             .all(|id| id.len() == MEMBER_ID_BYTES)
+        && stored.device_words.len() <= super::linked::MAX_DEVICE_WORDS
         && stored.signed_list.len() <= MAX_DEVICE_LIST_BYTES
         && stored.seen.len() <= MAX_REMEMBERED_DEVICES
         && stored

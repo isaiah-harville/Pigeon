@@ -71,6 +71,8 @@ pub enum GroupApplication {
     DeviceRequest(proto::GroupDeviceRequest),
     #[doc(hidden)]
     DeviceWelcome(proto::GroupDeviceWelcome),
+    #[doc(hidden)]
+    Upgrade(proto::GroupUpgradeNote),
 }
 
 /// One received message covered by a batched delivery receipt.
@@ -189,7 +191,8 @@ impl GroupApplication {
             | Self::ReadReceipt { .. }
             | Self::Typing { .. }
             | Self::DeviceRequest(_)
-            | Self::DeviceWelcome(_) => 0,
+            | Self::DeviceWelcome(_)
+            | Self::Upgrade(_) => 0,
         }
     }
 
@@ -252,6 +255,7 @@ impl GroupApplication {
             Self::Typing { typing } => Ok(Body::Typing(proto::GroupTyping { typing })),
             Self::DeviceRequest(request) => Ok(Body::DeviceRequest(request)),
             Self::DeviceWelcome(welcome) => Ok(Body::DeviceWelcome(welcome)),
+            Self::Upgrade(note) => Ok(Body::Upgrade(note)),
             Self::RecoveryControl {
                 kind,
                 recipient,
@@ -323,6 +327,7 @@ impl GroupApplication {
             }),
             Body::DeviceRequest(request) => Ok(Self::DeviceRequest(request)),
             Body::DeviceWelcome(welcome) => Ok(Self::DeviceWelcome(welcome)),
+            Body::Upgrade(note) => Ok(Self::Upgrade(note)),
             Body::RecoveryControl(control) => {
                 if control.payload.is_empty() || control.payload.len() > MAX_MLS_OBJECT_BYTES {
                     return Err(Error::ResourceLimit("group recovery control bytes"));

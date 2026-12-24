@@ -77,12 +77,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             settle_invite_join(candidate, engine.group_id(), false)?;
             return Ok(Joined::Settled);
         }
+        let upgraded_from = self.replaced_group(candidate, &engine, adder)?;
+        let mut upgrade = None;
         if let Some(index) = known {
-            candidate.groups.remove(index);
+            upgrade = candidate
+                .groups
+                .remove(index)
+                .upgrade
+                .filter(|known| known.is_done);
             forget_group_work(candidate, engine.group_id());
         }
         save_mls(candidate, &mls_storage)?;
-        candidate.groups.push(stored_group_at(&engine, place));
+        candidate.groups.push(proto::StoredGroup {
+            upgraded_from,
+            upgrade,
+            ..stored_group_at(&engine, place)
+        });
         settle_invite_join(candidate, engine.group_id(), true)?;
         output
             .events

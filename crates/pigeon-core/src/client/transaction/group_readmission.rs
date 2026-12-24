@@ -117,7 +117,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Whether this client knows that the linked person of `device` removed it.
-    fn knows_removed(
+    pub(super) fn knows_removed(
         &self,
         candidate: &proto::ClientCheckpoint,
         device: &MemberId,

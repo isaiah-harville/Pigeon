@@ -92,6 +92,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     &self.identity,
                     &mut mls_storage,
                     GroupApplication::acknowledgements(batch.to_vec())?,
+                    self.reads_linked_groups(candidate)?,
                 )?;
                 output.outbound.push(OutboundItem {
                     inner: proto::OutboundItem {

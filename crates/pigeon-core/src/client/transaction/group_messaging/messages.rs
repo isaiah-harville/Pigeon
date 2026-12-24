@@ -6,6 +6,7 @@ use crate::client::transaction::checkpoint::{
     apply_delivery_acknowledgement, decode_message_id, encode_message_id,
 };
 use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
+use crate::client::transaction::group_upgrade::note_reader;
 use crate::client::transaction::{GROUP_SECURITY_REMOVED_DEVICE_CODE, PigeonClient};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
@@ -150,6 +151,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             ));
             return Ok(());
         }
+        note_reader(candidate, &policy, &received);
         let sender_person = policy.person_of(received.sender_identity());
         let sender_person_id = self.shown_person(candidate, &stored, received.sender_identity())?;
         match received.application() {
@@ -327,6 +329,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate,
                 output,
             )?,
+            GroupApplication::Upgrade(note) => self.stage_apply_upgrade_note(
+                command_id, &policy, &received, note, candidate, output,
+            )?,
             GroupApplication::DeviceWelcome(welcome) => self.stage_pass_on_welcome(
                 command_id,
                 &policy,
@@ -372,6 +377,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 sender_timestamp_ms: send.sender_timestamp_ms,
                 link_preview: send.link_preview.clone(),
             },
+            self.reads_linked_groups(candidate)?,
         )?;
         save_mls(candidate, &mls_storage)?;
         let intended_identities = recipients(engine.policy(), sender);

@@ -278,6 +278,14 @@ impl GroupJoinMaterial {
             .ok_or(Error::InvalidSignature)
     }
 
+    /// The same, once it was checked and stored.
+    pub(crate) fn kept_linked_devices(&self) -> Result<Option<SpokenDevices>, Error> {
+        (!self.linked_devices.is_empty())
+            .then(|| SpokenDevices::from_verified(&self.linked_devices))
+            .transpose()
+            .map_err(|_| Error::Serialization)
+    }
+
     pub(crate) fn signed_list(&self) -> &[u8] {
         &self.signed_list
     }

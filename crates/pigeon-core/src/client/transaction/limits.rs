@@ -52,6 +52,7 @@ impl Growth {
             | Body::CloseFormerGroupMailbox(_)
             | Body::SetPairwiseRelationship(_)
             | Body::RevokeGroupInvite(_)
+            | Body::CancelGroupUpgrade(_)
             | Body::RefreshGroupInvites(_) => true,
             Body::ChangeGroupPolicy(change) => {
                 matches!(change.kind(), MemberLeft | MemberRemoved | Dissolved)
@@ -95,7 +96,7 @@ pub(super) fn open_checkpoint(
 type Count = fn(&proto::ClientCheckpoint) -> usize;
 
 /// Lists a transaction may grow to at most `MAX_PENDING_OUTBOUND_ENTRIES`.
-const COUNTED: [(&str, Count); 12] = [
+const COUNTED: [(&str, Count); 13] = [
     ("groups", |state| state.groups.len()),
     ("contacts", |state| state.pairwise_contacts.len()),
     ("device lists", |state| state.persons.len()),
@@ -122,6 +123,9 @@ const COUNTED: [(&str, Count); 12] = [
     }),
     ("waiting group Welcomes", |state| {
         state.waiting_group_welcomes.len()
+    }),
+    ("groups that upgrade", |state| {
+        state.pending_group_upgrades.len()
     }),
     ("pending group recoveries", |state| {
         state.pending_group_recoveries.len()
@@ -334,6 +338,7 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
                 })
         })
         || !super::persons::are_well_formed(state)
+        || !super::group_upgrade::are_well_formed(state)
         || !state
             .pending_group_devices
             .iter()

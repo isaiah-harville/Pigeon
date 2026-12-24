@@ -22,7 +22,7 @@ pub use account::{AccountName, PersonId, rewrites_display};
 pub use evidence::DeviceEvidence;
 pub(crate) use linked::{
     DeviceGraph, LINKED_DIRECTORY, LinkedDevices, MAX_REMOVED, NewLink, Word, consent_transcript,
-    link_transcript, remember_spoken, remember_spoken_in_group, spoken_transcript,
+    link_transcript, person_named_by, remember_spoken, remember_spoken_in_group, spoken_transcript,
 };
 pub use linked::{LinkError, SpokenDevices};
 pub use list::{DeviceList, GroupList, HeldList, ListedDevice, PinnedDirectory, SignedDeviceList};

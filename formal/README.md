@@ -22,6 +22,7 @@ of those steps:
 - Changing which devices of a person are in a group (`group_devices.pv`).
 - Taking a group over from admins who lost every device (`lost_admins.pv`).
 - Changing which linked devices of a person are in a group (`linked_groups.pv`).
+- Replacing a group of devices with a group of linked people (`group_upgrade.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
 - Giving old messages to a new device that the person approved
@@ -1285,6 +1286,40 @@ one removal, and one more link. It does not cover two devices that remove each o
 passes on, limits, or an admin who delays a commit.
 `crates/pigeon-core/src/group/policy/linked_tests.rs` and
 `crates/pigeon-core/tests/linked_groups.rs` test the first three.
+
+### Replacing an old group (`group_upgrade.pv`)
+
+The owner's app offers the members of an old group a new one, each member's app answers, and the
+new group takes everyone in
+([design](../docs/design/linked-people-in-groups.md#upgrading-a-version-4-group)). The attacker is the
+network, the relay, and any member, also an admin. It may steal the owner's devices.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `members-upgrade-only-when-the-owners-user-agreed` | A member goes only to a group that the owner's user agreed to on the device that offered it, or once a device of the owner's was stolen. | An admin takes everyone to a group of their own. |
+| `members-join-the-group-that-the-upgrader-made` | The group that a member joins is the one that this device made. | Someone else makes a group with the id in the offer. |
+| `no-offer-to-an-app-that-cannot-read-it` | An offer goes out only after the member's app said that it reads the new kind of group. | A released app shows a message it can't read, or is left behind. |
+| `nobody-is-added-without-an-answer` | A member is added to the new group only after their app answered this device's offer. | A member turns up in a group that their app can't read. |
+| `a-device-left-out-learns-nothing-of-the-new-group` | Whoever was not added learns no secret of the new group, also with every key of the owner's stolen devices. | A lost device reads on in the new group. |
+| `nobody-follows-a-device-known-as-removed` | A member takes no offer of a device that they know was removed. | A thief takes the user's friends to a group of their own. |
+| `stolen-device-takes-nobody-along` (known gap) | Expected to fail. It is the first property without the exception for a stolen device. | See the finding below. |
+
+Code: `crates/pigeon-core/src/client/transaction/group_upgrade/` and
+`crates/pigeon-core/src/directory/linked/bare.rs`.
+
+#### Finding
+
+**A stolen device of the owner's takes along the members who have not heard that it was removed.** Such a device could already change the old group. Members see the upgrade, and the
+app names who is in only one of the two groups. The same goes for a member who answered the offer
+before they heard: `nobody-follows-a-device-known-as-removed` speaks of what they knew when the
+offer came.
+
+The model takes from MLS that a message in the old group is its sender's, and that a Welcome opens
+only with the KeyPackage it is for. It has two devices of the owner's and one other member. It does
+not cover two offers at the same time, a cancelled upgrade, a client that is added while an offer is on
+its way, who becomes an admin, or that the old group closes. Nor does it cover an admin of the old
+group who adds a member to the new one after the first Welcome was lost. The member trusts that admin
+to add them to the right group. `crates/pigeon-core/tests/group_upgrades.rs` and `group_upgrade_delays.rs` test these.
 
 ### Typing a code to link a device (`device_linking.pv`)
 

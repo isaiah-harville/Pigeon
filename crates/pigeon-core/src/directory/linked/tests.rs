@@ -7,11 +7,11 @@ use prost::Message;
 
 use super::{
     LinkError, LinkedDevices, MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_REMOVED, NewLink,
-    SpokenDevices, consent_transcript, link_transcript, remember_spoken, remember_spoken_in_group,
-    spoken_transcript,
+    SpokenDevices, consent_transcript, link_transcript, person_named_by, remember_spoken,
+    remember_spoken_in_group, spoken_transcript,
 };
 use crate::identity::{ContactCard, MemberId, SigningKeypair};
-use crate::wire::{MAX_CONTACT_CARD_BYTES, MAX_LINKED_DEVICES_BYTES, MEMBER_ID_BYTES};
+use crate::wire::{MAX_CONTACT_CARD_BYTES, MAX_LINKED_DEVICES_BYTES, MEMBER_ID_BYTES, proto};
 
 const A: u8 = 1;
 const B: u8 = 2;
@@ -283,6 +283,27 @@ fn a_stored_statement_reads_back_with_and_without_its_devices() {
         assert_eq!(stored.devices.is_none(), held == both);
         assert_eq!(SpokenDevices::from_stored(&stored, &held), Ok(said.clone()));
     }
+}
+
+#[test]
+fn a_devices_word_names_its_person_only_with_its_own_signature() {
+    let both = link(&alone(), A, B);
+    let word = spoken(&both, B).device_word();
+    let named = |word: &_, by: u8| person_named_by(word, &key(by).public_key());
+    assert_eq!(named(&word, B), Ok(id(A)));
+    assert_eq!(named(&word, C), Err(LinkError::NotCurrent));
+
+    let renamed = proto::DeviceWord {
+        said_by: id(A).as_bytes().to_vec(),
+        ..word.clone()
+    };
+    assert_eq!(named(&renamed, A), Err(LinkError::BadSignature));
+    let more = spoken(&link(&both, A, C), B).device_word();
+    let mixed = proto::DeviceWord {
+        links: more.links,
+        ..word
+    };
+    assert_eq!(named(&mixed, B), Err(LinkError::BadSignature));
 }
 
 #[test]

@@ -7,9 +7,9 @@ use pigeon_core::{
 use proto::app_event::Body;
 
 use super::chat::*;
-use super::checkpoint;
 use super::devices::{Devices, application, message};
 use super::directory::device;
+use super::{TestIdentity, checkpoint};
 
 pub fn linkable(seed: u8) -> Client {
     let mut client = client(seed);
@@ -149,8 +149,18 @@ impl Devices {
     }
 
     pub fn relaunch_linked(&mut self, seed: u8) {
+        self.relaunch_as(seed, TestIdentity::new(seed));
+    }
+
+    pub fn relaunch_locked(&mut self, seed: u8) {
+        let mut identity = TestIdentity::new(seed);
+        identity.is_locked = true;
+        self.relaunch_as(seed, identity);
+    }
+
+    fn relaunch_as(&mut self, seed: u8, identity: TestIdentity) {
         let state = checkpoint(self.client(seed));
-        let mut client = launched(state, seed);
+        let mut client = launched_as(state, identity);
         client.read_linked_devices();
         self.enter(seed, client);
     }
