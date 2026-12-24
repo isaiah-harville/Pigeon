@@ -47,6 +47,15 @@ images. The relay image is pushed only after the end-to-end suite passes. When
 a merge changes the website's or the relay's declared version, it also
 publishes the immutable `vX.Y.Z` image tag. Git tags do not trigger releases.
 
+GitHub releases and Git tags are for two components only:
+
+| Release | Git tag | Drafted by |
+| --- | --- | --- |
+| Embedding SDK | `v<version>`, from 3.0.0 on | the [`SDK release`](#release-the-swift-sdk) workflow |
+| iOS app | `ios-v<version>` | the [`iOS app release`](#release-the-ios-app) workflow |
+
+Both workflows only make a draft. A maintainer publishes it, and that creates the tag.
+
 A published image tag is never replaced. If two pull requests bump to the same
 version, the second one's image job can find the tag already published from the
 first. It then fails without pushing any image. Bump the version again in a new
@@ -92,7 +101,8 @@ Swift Package Manager reads every tag of the form `1.2.3` or `v1.2.3` in the
 repository as a version of the package. The app used `v1.0.0` to `v2.4.0`, so the SDK
 starts at 3.0.0. **Tag an app release `ios-v<version>`**, which Swift Package Manager
 ignores. The app keeps its own version, because an app update and a breaking API change
-are different things. `scripts/check.sh` fails when the SDK versions differ, or are not
+are different things. The [`iOS app release`](#release-the-ios-app) workflow makes that tag for
+you. `scripts/check.sh` fails when the SDK versions differ, or are not
 above 2.4.0. Use plain numbers only: SemVer and PyPI write a beta differently.
 
 Raise the version once per release, by the largest change since the last one:
@@ -182,9 +192,9 @@ Two repository settings protect what apps download:
 - [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
   are on. Nobody can move the tag or replace the zip after step 4. Keep them on.
 - Swift Package Manager reads tags, not releases, and it also takes a tag without the `v`. So
-  anyone who can push a tag can publish a version without a release. Before the first
-  release, add a tag ruleset under **Settings > Rules** for `v*` and `[0-9]*` that
-  restricts creating, updating, and deleting tags, with only maintainers on the bypass list.
+  anyone who can push such a tag can publish a version without a release. That is why
+  the tag ruleset `Version tags` under **Settings > Rules** covers `v*` and `[0-9]*`. Only
+  repository admins may create, update, or delete such a tag. Keep it on.
 
 To try the packaging without GitHub, commit your work and run:
 
@@ -215,6 +225,30 @@ scripts/e2e.sh --python
 ```
 
 The wheel lands in `target/python-wheels/`.
+
+## Release the iOS app
+
+1. Build and test the app from a commit on `main` or on a release branch, and push that
+   branch. Finish the release gates below.
+2. Start the workflow with the full hash of the commit you built:
+
+   ```sh
+   gh workflow run ios-release.yml --ref main -f commit=<commit>
+   ```
+
+   It reads the version from that commit and drafts the release `ios-v<version>`. It
+   refuses a version that has a tag, and a commit whose Xcode project has another
+   version. It does not build the app or send it to Apple.
+3. Write the release notes in the draft, then publish it when the build is out:
+
+   ```sh
+   gh release edit ios-v<version> --draft=false
+   ```
+
+   This can't be undone: the tag can't move, and the version can't be used again.
+
+Never tag an app release `v<version>`. Swift Package Manager would offer it as a version
+of the SDK.
 
 ## iOS 2.0 release gates
 
