@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use super::linked::SpokenDevices;
 use super::seniority::Seniority;
 use super::{AccountName, DirectoryError, HeldList, LinkedDevices, PersonId, PinnedDirectory};
 use crate::identity::MemberId;
@@ -33,6 +34,8 @@ pub(crate) struct ListedPerson {
     pub(crate) claimed: BTreeSet<MemberId>,
     /// What the devices said, if no directory lists them.
     pub(crate) linked: Option<LinkedDevices>,
+    /// Which of them said what, for others to check.
+    pub(crate) spoken: Vec<SpokenDevices>,
 }
 
 impl Person {
@@ -163,6 +166,7 @@ impl ListedPerson {
             list,
             claimed: BTreeSet::new(),
             linked: None,
+            spoken: Vec::new(),
         }
     }
 

@@ -16,7 +16,7 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [dependencies]
-pigeon-core = { version = "=0.15.0", path = "../pigeon-core" }
+pigeon-core = { version = "=0.16.0", path = "../pigeon-core" }
 uniffi = "0.31"
 pigeon-client = { path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }

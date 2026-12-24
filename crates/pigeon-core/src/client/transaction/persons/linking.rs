@@ -150,7 +150,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 let own_key = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 let alone = LinkedDevices::first(own_key, own_card);
                 candidate.own_account = Some(alone.account().to_proto());
-                self.stage_store_links(alone.clone(), candidate, notices)?;
+                self.stage_store_links(alone.clone(), None, candidate, notices)?;
                 alone
             }
         };
@@ -164,7 +164,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         })?;
         candidate.pairwise_contacts[index].relationship =
             proto::PairwiseRelationship::Contact as i32;
-        self.stage_store_links(next, candidate, notices)
+        self.stage_store_links(next, None, candidate, notices)
     }
 
     /// Tells each device that goes before it drops the chat with it. The others
@@ -185,14 +185,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map(|kept| MemberId::from_bytes(kept))
             .collect::<Result<BTreeSet<_>, _>>()?;
         let (next, gone) = linked.without(&device, &keep, &self.member_id()?)?;
+        let said = self.sign_links(&next)?;
         for device in &gone {
             if let Some(index) = contact_position(candidate, device)
                 && !candidate.pairwise_contacts[index].group_id.is_empty()
             {
-                self.stage_tell_links_to(index, command_id, &next, candidate, output)?;
+                self.stage_tell_links_to(index, command_id, &said, candidate, output)?;
             }
         }
-        self.stage_store_links(next, candidate, notices)
+        self.stage_store_links(next, None, candidate, notices)
     }
 
     /// Returns whether the card is another one than before.
@@ -213,7 +214,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if next == linked {
             return Ok(false);
         }
-        self.stage_store_links(next, candidate, notices)?;
+        self.stage_store_links(next, None, candidate, notices)?;
         Ok(true)
     }
 

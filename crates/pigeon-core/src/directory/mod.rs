@@ -19,7 +19,10 @@ use core::fmt;
 pub(crate) use account::MAX_ACCOUNT_BYTES;
 pub use account::{AccountName, PersonId, rewrites_display};
 pub use linked::LinkError;
-pub(crate) use linked::{LinkedDevices, NewLink, consent_transcript, link_transcript};
+pub(crate) use linked::{
+    LinkedDevices, NewLink, SpokenDevices, consent_transcript, link_transcript, remember_spoken,
+    spoken_transcript,
+};
 pub use list::{DeviceList, GroupList, HeldList, ListedDevice, PinnedDirectory, SignedDeviceList};
 pub(crate) use list::{MAX_DEVICE_LIST_BYTES, SignerId};
 pub(crate) use person::ListedPerson;

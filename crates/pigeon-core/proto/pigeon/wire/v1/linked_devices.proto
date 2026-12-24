@@ -28,16 +28,33 @@ message RemovedDevice {
   repeated bytes kept_member_ids = 2;
 }
 
-// What the sending device knows of its person's devices. MLS authenticates the
-// sender, so the whole is not signed. A receiver merges it with what it holds.
+// What a device knows of its person's devices. A receiver merges it with what it
+// holds.
 message LinkedDevices {
   bytes first_device_key = 1;
   // At most 16, in ascending order of device, then linked_by.
   repeated DeviceLink links = 2;
   // At most 400, in ascending order of member id.
   repeated RemovedDevice removed = 3;
-  // A version 4 card of each device that is left, in ascending order.
+  // A version 4 card of each device that is left, in ascending order. Empty in
+  // a group and in what is kept for one.
   repeated bytes contact_cards = 4;
+}
+
+// LinkedDevices as one device said it, which others can pass on (ADR 0024).
+message SignedLinkedDevices {
+  // Absent in a checkpoint if it is what the client holds of the person.
+  LinkedDevices devices = 1;
+  // The member id of a device that `devices` counts, or in a 1:1 chat of the
+  // sender, which may say that it was removed.
+  bytes said_by = 2;
+  // ML-DSA-65 with an empty context by said_by's root key, over
+  // "pigeon.linked-devices.word.v1" || said_by || the digest of `devices`. The
+  // digest is SHA-256 over "pigeon.linked-devices.v1", the first member id, the
+  // number of links, each link's device and linked_by, and each removed
+  // device with the number of kept ones and those. Numbers have four bytes,
+  // big-endian. Contact cards are not in it.
+  bytes signature = 3;
 }
 
 // SHA-256 over what the sender holds about the recipient's linked devices, or

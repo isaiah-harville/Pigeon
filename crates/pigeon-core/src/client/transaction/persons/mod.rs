@@ -10,6 +10,7 @@ mod linked;
 mod linking;
 mod lists;
 mod sending;
+mod telling;
 mod waiting;
 
 pub use copies::ItemCopy;
@@ -21,12 +22,14 @@ pub(super) use waiting::{MAX_WAITING, drop_unused};
 
 use std::collections::{BTreeSet, HashSet};
 
+use prost::Message;
+
 use super::PigeonClient;
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::directory::{
     AccountName, DirectoryError, HeldList, LinkedDevices, ListedPerson, MAX_DEVICE_LIST_BYTES,
-    MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory, Seniority,
+    MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory, Seniority, SpokenDevices,
 };
 use crate::identity::{MemberId, SecureIdentity};
 use crate::storage::StateStore;
@@ -379,9 +382,20 @@ fn write(stored: &mut proto::StoredPerson, person: &ListedPerson) {
         stored.linked_devices = linked.encode();
         stored.linked_version = person.list.list().version();
     }
+    write_spoken(stored, person);
     stored.seen_offset = person.seniority.offset;
     stored.seen = person.seniority.seen_to_proto();
     stored.rejections = person.seniority.rejections_to_proto();
+}
+
+fn write_spoken(stored: &mut proto::StoredPerson, person: &ListedPerson) {
+    if let Some(linked) = &person.linked {
+        stored.spoken_devices = person
+            .spoken
+            .iter()
+            .map(|spoken| spoken.to_stored(linked).encode_to_vec())
+            .collect();
+    }
 }
 
 fn decode(stored: &proto::StoredPerson) -> Result<ListedPerson, Error> {
@@ -400,13 +414,27 @@ fn decode(stored: &proto::StoredPerson) -> Result<ListedPerson, Error> {
         }
         None => HeldList::from_stored(&stored.signed_list).map_err(|_| Error::Serialization)?,
     };
+    let spoken = match &linked {
+        Some(linked) => read_spoken(&stored.spoken_devices, linked)?,
+        None => Vec::new(),
+    };
     Ok(ListedPerson {
         list,
         seniority: Seniority::from_proto(&stored.seen, &stored.rejections, stored.seen_offset)
             .map_err(|_| Error::Serialization)?,
         claimed: BTreeSet::new(),
         linked,
+        spoken,
     })
+}
+
+fn read_spoken(stored: &[Vec<u8>], linked: &LinkedDevices) -> Result<Vec<SpokenDevices>, Error> {
+    let read = |encoded: &Vec<u8>| {
+        let spoken = proto::SignedLinkedDevices::decode(encoded.as_slice())
+            .map_err(|_| Error::Serialization)?;
+        SpokenDevices::from_stored(&spoken, linked).map_err(|_| Error::Serialization)
+    };
+    stored.iter().map(read).collect()
 }
 
 pub(super) fn are_well_formed(state: &proto::ClientCheckpoint) -> bool {

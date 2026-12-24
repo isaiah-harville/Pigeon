@@ -10,18 +10,16 @@ use prost::Message;
 
 use super::header::agreed_to_join;
 use super::lists::{Notices, blocked_person_of};
-use super::sending::queue;
-use super::{contact_position, decode, own_account, person_of, position, write};
+use super::{contact_position, decode, own_account, person_of, position, write, write_spoken};
 use crate::Error;
-use crate::client::ClientOutput;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::pairwise::{is_blocked, retire_contact};
-use crate::directory::{LinkError, LinkedDevices, ListedPerson, Person, PersonId};
-use crate::identity::{MemberId, SecureIdentity};
-use crate::storage::StateStore;
-use crate::wire::{
-    MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION, proto,
+use crate::directory::{
+    LinkError, LinkedDevices, ListedPerson, Person, PersonId, SpokenDevices, remember_spoken,
 };
+use crate::identity::{MemberId, SecureIdentity, SigningPublicKey};
+use crate::storage::StateStore;
+use crate::wire::{PAIRWISE_PAYLOAD_VERSION, proto};
 
 const CONTACT: i32 = proto::PairwiseRelationship::Contact as i32;
 const TELL_AGAIN_AFTER_MS: i64 = 24 * 3600 * 1000;
@@ -120,16 +118,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_hear_links(
         &self,
         member: &MemberId,
-        said: &proto::LinkedDevices,
+        said: &proto::SignedLinkedDevices,
         candidate: &mut proto::ClientCheckpoint,
         notices: &mut Notices,
     ) -> Result<bool, Error> {
         if !self.reads_links {
             return Ok(true);
         }
-        let said = LinkedDevices::verify(said)?;
         let index = contact_position(candidate, member).ok_or(Error::Serialization)?;
-        let account = said.account();
+        let key = SigningPublicKey::from_bytes(&candidate.pairwise_contacts[index].identity)?;
+        let offered = said.encode_to_vec();
+        let said = Heard::verify(said, *member, &key)?;
+        let account = said.devices.account();
         if candidate.pairwise_contacts[index].claimed_account != Some(account.to_proto()) {
             return Err(LinkError::OtherPerson.into());
         }
@@ -140,14 +140,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let local = self.member_id()?;
         let agreed = agreed_to_join(candidate, &account);
-        if own.is_none() && agreed && said.current().contains(&local) {
+        if own.is_none() && agreed && said.devices.current().contains(&local) {
             candidate.own_account = Some(account.to_proto());
             self.stage_merge_links(member, said, candidate, notices)?;
             return Ok(true);
         }
         let id = account.person_id();
         let is_known = position(candidate, &id).is_some_and(|at| candidate.persons[at].is_contact)
-            || said.current().iter().any(|device| {
+            || said.devices.current().iter().any(|device| {
                 contact_position(candidate, device)
                     .is_some_and(|at| candidate.pairwise_contacts[at].relationship == CONTACT)
             });
@@ -158,12 +158,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let is_shut_out = |device: &MemberId| {
             is_blocked(candidate, *device) || blocked_person_of(candidate, *device).is_some()
         };
-        if said.named().iter().any(is_shut_out) {
+        if said.devices.named().iter().any(is_shut_out) {
             retire_contact(candidate, index)?;
             return Ok(false);
         }
-        let offered = said.encode();
-        if !said.current().contains(member) {
+        if !said.devices.current().contains(member) {
             return Err(LinkError::NotCurrent.into());
         }
         if offered.len() <= MAX_STRANGERS_LINKS_BYTES {
@@ -185,7 +184,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if offered.is_empty() {
             return Ok(());
         }
-        let said = LinkedDevices::from_stored(&offered).map_err(|_| Error::Serialization)?;
+        let key = SigningPublicKey::from_bytes(&contact.identity)?;
+        let said = proto::SignedLinkedDevices::decode(offered.as_slice())
+            .map_err(|_| Error::Serialization)?;
+        let said = Heard::verify(&said, *member, &key).map_err(|_| Error::Serialization)?;
         match self.stage_merge_links(member, said, candidate, notices) {
             Err(Error::Directory(_)) => Ok(()),
             taken => taken,
@@ -196,17 +198,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     fn stage_merge_links(
         &self,
         by: &MemberId,
-        said: LinkedDevices,
+        said: Heard,
         candidate: &mut proto::ClientCheckpoint,
         notices: &mut Notices,
     ) -> Result<(), Error> {
+        let Heard {
+            devices: said,
+            spoken,
+        } = said;
         let held = self.links_of(candidate, &said.account().person_id())?;
         let next = match held {
             Some(held) if held.takes_word_of(by, &said) => held.merged(&said, by),
             None if said.current().contains(by) => said.heard_first(),
             _ => return Err(LinkError::NotCurrent.into()),
         };
-        self.stage_store_links(next, candidate, notices)
+        self.stage_store_links(next, spoken, candidate, notices)
     }
 
     /// Takes what another device of this user's knows about a contact. It may be
@@ -233,7 +239,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Some(_) => return Ok(()),
             None => said.heard_first(),
         };
-        self.stage_store_links(next, candidate, notices)
+        self.stage_store_links(next, None, candidate, notices)
     }
 
     fn links_of(
@@ -251,6 +257,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(super) fn stage_store_links(
         &self,
         next: LinkedDevices,
+        spoken: Option<SpokenDevices>,
         candidate: &mut proto::ClientCheckpoint,
         notices: &mut Notices,
     ) -> Result<(), Error> {
@@ -270,10 +277,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let was_own = is_own && before.contains(&local);
         let is_own_now = is_own && next.current().contains(&local);
         let linked_by = next.linked_by(&local);
-        let person = match held.and_then(Person::into_listed) {
-            Some(person)
+        let mut person = match held.and_then(Person::into_listed) {
+            Some(mut person)
                 if person.linked.as_ref() == Some(&next) && person.list.has_same_devices(&list) =>
             {
+                if let (Some(at), Some(spoken)) = (at, spoken) {
+                    remember_spoken(&mut person.spoken, spoken);
+                    write_spoken(&mut candidate.persons[at], &person);
+                }
                 return Ok(());
             }
             Some(mut person) => {
@@ -294,6 +305,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 person
             }
         };
+        if let Some(spoken) = spoken {
+            remember_spoken(&mut person.spoken, spoken);
+        }
         let at = at.unwrap_or_else(|| {
             candidate.persons.push(proto::StoredPerson::default());
             candidate.persons.len() - 1
@@ -348,83 +362,30 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         Ok(left_out)
     }
-
-    /// Tells each contact and own device what this one knows of its person's
-    /// devices, as fast as the queue empties. A device that was removed tells
-    /// too: it is true, and some may not have heard.
-    pub(in crate::client::transaction) fn stage_tell_links(
-        &self,
-        command_id: &str,
-        candidate: &mut proto::ClientCheckpoint,
-        output: &mut ClientOutput,
-    ) -> Result<(), Error> {
-        let Some(linked) = own_links(candidate)?.filter(|_| self.reads_links) else {
-            return Ok(());
-        };
-        self.stage_meet_own_devices(&linked, candidate, output)?;
-        let digest = linked.digest_with_cards();
-        for index in 0..candidate.pairwise_contacts.len() {
-            let contact = &candidate.pairwise_contacts[index];
-            if contact.relationship != CONTACT
-                || contact.group_id.is_empty()
-                || contact.told_own_list == digest
-            {
-                continue;
-            }
-            if !has_room(candidate, output) {
-                return Ok(());
-            }
-            self.stage_tell_links_to(index, command_id, &linked, candidate, output)?;
-        }
-        Ok(())
-    }
-
-    /// Opens a chat with each own device another one linked, so that every
-    /// device can tell every other whom it removes.
-    fn stage_meet_own_devices(
-        &self,
-        linked: &LinkedDevices,
-        candidate: &mut proto::ClientCheckpoint,
-        output: &mut ClientOutput,
-    ) -> Result<(), Error> {
-        let own_relays = linked.relays_of(&self.member_id()?);
-        for device in self.own_devices(candidate)? {
-            if contact_position(candidate, &device).is_none() {
-                let person = linked.account().digest();
-                self.stage_open_for_group(person, &own_relays, &device, candidate, output)?;
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn stage_tell_links_to(
-        &self,
-        index: usize,
-        command_id: &str,
-        linked: &LinkedDevices,
-        candidate: &mut proto::ClientCheckpoint,
-        output: &mut ClientOutput,
-    ) -> Result<(), Error> {
-        let payload = pairwise_payload(proto::pairwise_payload::Body::LinkedDevices(
-            linked.to_proto(),
-        ));
-        let id = format!("{command_id}:links:{index}");
-        let items = self.stage_pairwise_payload(&id, index, payload, candidate)?;
-        queue(output, items);
-        candidate.pairwise_contacts[index].told_own_list = linked.digest_with_cards().to_vec();
-        Ok(())
-    }
 }
 
-/// Statements leave half of what all chats share to the user's messages.
-fn has_room(candidate: &proto::ClientCheckpoint, output: &ClientOutput) -> bool {
-    let staged = output.outbound.iter().map(|item| &item.inner);
-    let (mut count, mut bytes) = (0, 0);
-    for item in candidate.pending_outbound.iter().chain(staged) {
-        count += 1;
-        bytes += item.encoded_len();
+/// What a device said in its chat.
+struct Heard {
+    devices: LinkedDevices,
+    /// For others to check, unless the device said that it was removed.
+    spoken: Option<SpokenDevices>,
+}
+
+impl Heard {
+    fn verify(
+        said: &proto::SignedLinkedDevices,
+        by: MemberId,
+        key: &SigningPublicKey,
+    ) -> Result<Self, LinkError> {
+        let devices = said.devices.as_ref();
+        let devices = devices.ok_or(LinkError::Malformed("a statement without devices"))?;
+        if said.said_by != by.as_bytes() {
+            return Err(LinkError::BadSignature);
+        }
+        let devices = LinkedDevices::verify(devices)?;
+        let spoken = SpokenDevices::heard(&devices, by, key, &said.signature)?;
+        Ok(Self { devices, spoken })
     }
-    count < MAX_PENDING_OUTBOUND_ENTRIES / 2 && bytes < MAX_PENDING_EFFECT_BYTES / 2
 }
 
 /// What this client knows of its own person's linked devices.

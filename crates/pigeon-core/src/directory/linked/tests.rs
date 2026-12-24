@@ -7,7 +7,7 @@ use prost::Message;
 
 use super::{
     LinkError, LinkedDevices, MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_REMOVED, NewLink,
-    consent_transcript, link_transcript,
+    SpokenDevices, consent_transcript, link_transcript, remember_spoken, spoken_transcript,
 };
 use crate::identity::{ContactCard, MemberId, SigningKeypair};
 use crate::wire::{MAX_CONTACT_CARD_BYTES, MAX_LINKED_DEVICES_BYTES, MEMBER_ID_BYTES};
@@ -190,7 +190,7 @@ fn unknown(count: usize) -> BTreeMap<MemberId, BTreeSet<MemberId>> {
 fn made_up_removals_leave_room_for_every_device_that_is_held() {
     let honest = link(&link(&alone(), A, B), A, C);
     let mut said = honest.clone();
-    said.removed = unknown(MAX_REMOVED);
+    said.graph.removed = unknown(MAX_REMOVED);
     let said = LinkedDevices::verify(&said.to_proto()).unwrap();
     let held = said.heard_first();
     assert_eq!(held.current(), ids(&[A, B, C]));
@@ -203,18 +203,79 @@ fn made_up_removals_leave_room_for_every_device_that_is_held() {
     assert_eq!(with_another.current(), ids(&[A]));
 }
 
+fn spoken(devices: &LinkedDevices, by: u8) -> SpokenDevices {
+    let signature = key(by).sign(&spoken_transcript(&id(by), &devices.digest()));
+    SpokenDevices::heard(devices, id(by), &key(by).public_key(), &signature.to_vec())
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn a_statement_counts_only_with_its_devices_signature_of_those_devices() {
+    let both = link(&alone(), A, B);
+    let signature = key(B).sign(&spoken_transcript(&id(B), &both.digest()));
+    let heard = |devices: &LinkedDevices, by: u8, key_of: u8| {
+        SpokenDevices::heard(
+            devices,
+            id(by),
+            &key(key_of).public_key(),
+            &signature.to_vec(),
+        )
+        .map(|spoken| spoken.is_some())
+    };
+    assert_eq!(heard(&both, B, B), Ok(true));
+    assert_eq!(heard(&alone(), B, B), Err(LinkError::BadSignature));
+    assert_eq!(heard(&both, A, A), Err(LinkError::BadSignature));
+    assert_eq!(heard(&both, A, B), Err(LinkError::BadSignature));
+}
+
+#[test]
+fn a_removed_device_says_so_to_nobody_but_the_one_it_talks_to() {
+    let removed = remove(&link(&alone(), A, B), A, B, &[]);
+    let signature = key(B).sign(&spoken_transcript(&id(B), &removed.digest()));
+    let heard =
+        SpokenDevices::heard(&removed, id(B), &key(B).public_key(), &signature.to_vec()).unwrap();
+    assert!(heard.is_none());
+}
+
+#[test]
+fn only_statements_that_add_something_are_kept() {
+    let both = link(&alone(), A, B);
+    let with_third = link(&both, A, C);
+    let with_fourth = link(&both, B, D);
+    let mut kept = Vec::new();
+    for new in [
+        spoken(&both, A),
+        spoken(&with_third, A),
+        spoken(&with_third, A),
+        spoken(&with_fourth, B),
+    ] {
+        remember_spoken(&mut kept, new);
+    }
+    assert_eq!(kept, [spoken(&with_third, A), spoken(&with_fourth, B)]);
+
+    let all = with_third.merged(&with_fourth, &id(B));
+    remember_spoken(&mut kept, spoken(&all, B));
+    assert_eq!(kept, [spoken(&all, B)]);
+}
+
+#[test]
+fn a_stored_statement_reads_back_with_and_without_its_devices() {
+    let both = link(&alone(), A, B);
+    let said = spoken(&both, B);
+    for held in [both.clone(), link(&both, A, C)] {
+        let stored = said.to_stored(&held);
+        assert_eq!(stored.devices.is_none(), held == both);
+        assert_eq!(SpokenDevices::from_stored(&stored, &held), Ok(said.clone()));
+    }
+}
+
 #[test]
 fn a_link_that_no_device_needs_is_refused() {
     let mut said = link(&alone(), A, B);
-    said.links.extend(
-        LinkedDevices {
-            links: BTreeMap::new(),
-            ..said.clone()
-        }
+    said = said
         .with_unchecked(new_link(C, D))
-        .with_unchecked(new_link(D, C))
-        .links,
-    );
+        .with_unchecked(new_link(D, C));
     let refused = LinkedDevices::verify(&said.to_proto()).map(|_| ());
     assert!(matches!(refused, Err(LinkError::Malformed(_))));
 }
@@ -235,16 +296,9 @@ fn the_largest_statement_fits_one_relay_entry() {
     let mut largest = alone();
     for seed in 2..=(MAX_HELD_LINKS as u8 + 1) {
         let by = seed - 1;
-        largest.links.extend(
-            LinkedDevices {
-                links: BTreeMap::new(),
-                ..largest.clone()
-            }
-            .with_unchecked(new_link(by, seed))
-            .links,
-        );
+        largest = largest.with_unchecked(new_link(by, seed));
     }
-    largest.removed = unknown(MAX_REMOVED);
+    largest.graph.removed = unknown(MAX_REMOVED);
     largest.cards.clear();
     let framing = 4;
     let cards = MAX_HELD_DEVICES * (MAX_CONTACT_CARD_BYTES + framing);
@@ -264,7 +318,7 @@ impl LinkedDevices {
             by_linker: new.by_linker,
             by_device: new.by_device,
         };
-        self.links.insert(edge, link);
+        self.graph.links.insert(edge, link);
         self
     }
 }
