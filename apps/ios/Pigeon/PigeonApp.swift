@@ -110,11 +110,11 @@ struct PigeonApp: App {
 
   private func beginFirstLaunch() throws {
     guard services == nil, startupGate == .firstLaunch else {
-      throw CleanSlateError.recoveryStateFailed
+      throw CleanSlateError.recoveryStateFailed()
     }
     try CoreIdentityProvider.deleteStoredScopedKeys()
     apply(StartupBootstrap.loadServices(allowFirstLaunch: true))
-    guard services != nil else { throw CleanSlateError.serviceRestartFailed }
+    guard services != nil else { throw CleanSlateError.serviceRestartFailed() }
   }
 
   private func discardStagedMove() async throws {
@@ -139,13 +139,13 @@ struct PigeonApp: App {
   /// launch.
   private func resetToNewIdentity(from gate: StartupGate, reason: String) async throws {
     guard services == nil, startupGate == gate else {
-      throw CleanSlateError.recoveryStateFailed
+      throw CleanSlateError.recoveryStateFailed()
     }
     try await vault.authorizeDestructiveAction(reason: reason)
     try CleanSlateRecovery().begin()
     try StartupBootstrap.resumeCleanSlateIfNeeded()
     apply(StartupBootstrap.loadServices())
-    guard services != nil else { throw CleanSlateError.serviceRestartFailed }
+    guard services != nil else { throw CleanSlateError.serviceRestartFailed() }
   }
 
   private func retireSourceForMove() async throws {
@@ -188,12 +188,12 @@ struct PigeonApp: App {
     let displayName = current.session.myName
     let recovery = CleanSlateRecovery()
     if try recovery.finishCleanupIfNeeded() {
-      guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed }
+      guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed() }
       try await rebuildServices(afterCleanSlateWith: key, displayName: displayName)
       return
     }
     try await retireCurrentIdentity(current)
-    guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed }
+    guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed() }
     try await rebuildServices(afterCleanSlateWith: key, displayName: displayName)
   }
 
@@ -214,7 +214,7 @@ struct PigeonApp: App {
     guard let replacement = startup.services else {
       services = nil
       startupError = startup.errorMessage
-      throw CleanSlateError.serviceRestartFailed
+      throw CleanSlateError.serviceRestartFailed()
     }
     do {
       try await replacement.session.attachStore(EncryptedStore(key: key))
@@ -222,7 +222,7 @@ struct PigeonApp: App {
     } catch {
       services = replacement
       startupError = "Pigeon erased its local state but could not restart it."
-      throw CleanSlateError.serviceRestartFailed
+      throw CleanSlateError.serviceRestartFailed(cause: error)
     }
     services = replacement
     startupError = nil

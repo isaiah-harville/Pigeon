@@ -100,6 +100,31 @@ struct Sealed {
     receipts_off: BTreeSet<String>,
 }
 
+/// The history opened, but is not the JSON it should be. `serde_json`'s own
+/// error can quote a message, so only its place is kept.
+#[derive(Debug)]
+pub struct UnreadableHistory {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl UnreadableHistory {
+    fn at(error: &serde_json::Error) -> Self {
+        Self {
+            line: error.line(),
+            column: error.column(),
+        }
+    }
+}
+
+impl std::fmt::Display for UnreadableHistory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        VaultError::Corrupt("message history").fmt(f)
+    }
+}
+
+impl std::error::Error for UnreadableHistory {}
+
 pub struct History {
     vault: Arc<Vault>,
     sealed: Sealed,
@@ -114,8 +139,9 @@ impl History {
             None => vault.load(LEGACY_LABEL)?,
         };
         let sealed = match bytes {
-            Some(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| VaultError::Corrupt("message history"))?,
+            Some(bytes) => {
+                serde_json::from_slice(&bytes).map_err(|error| UnreadableHistory::at(&error))?
+            }
             None => Sealed::default(),
         };
         Ok(Self {

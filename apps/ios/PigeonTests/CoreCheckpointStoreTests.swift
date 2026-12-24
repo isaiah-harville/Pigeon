@@ -95,6 +95,16 @@ final class CoreCheckpointStoreTests: XCTestCase {
     }
   }
 
+  func testAStoreOfAnotherShapeIsCorrupt() {
+    let fixture = makeFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.url) }
+    XCTAssertTrue(fixture.encryptedStore.save(["other": "shape"]))
+
+    XCTAssertThrowsError(try fixture.store.load()) { error in
+      XCTAssertEqual(error as? PlatformError, .Corrupt)
+    }
+  }
+
   private func makeCheckpoint(generation: UInt64, bytes: Data) -> Checkpoint {
     Checkpoint(
       generation: generation,

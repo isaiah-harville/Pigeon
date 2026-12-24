@@ -2,11 +2,12 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-nonisolated enum MediaStoreError: Error, Equatable {
+nonisolated enum MediaStoreError: Error {
   case invalidID
   case notFound
   case writeFailed
   case unreadable
+  case openFailed(any Error)
   case authenticationFailed
 }
 
@@ -191,7 +192,7 @@ nonisolated final class MediaStore: Sendable {
     do {
       return try FileHandle(forReadingFrom: url)
     } catch {
-      throw MediaStoreError.unreadable
+      throw MediaStoreError.openFailed(error)
     }
   }
 

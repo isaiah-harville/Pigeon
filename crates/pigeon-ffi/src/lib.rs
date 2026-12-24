@@ -103,7 +103,7 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::MalformedBundle => PigeonError::MalformedBundle,
             CoreError::Entropy => PigeonError::Entropy,
             CoreError::Decryption => PigeonError::Decryption,
-            CoreError::Serialization => PigeonError::Serialization,
+            CoreError::Serialization | CoreError::StateJson(_) => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
             CoreError::ClientFull(_) => PigeonError::ClientFull,
             CoreError::GroupBusy(_) | CoreError::GroupHeld => PigeonError::GroupBusy,

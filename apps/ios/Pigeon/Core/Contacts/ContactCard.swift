@@ -2,8 +2,9 @@ import Foundation
 import PigeonClientSDK
 import PigeonFFI
 
-enum ContactCardError: Error, Equatable {
-  case invalid
+enum ContactCardError: Error {
+  case notBase64
+  case undecodable(any Error)
   /// A card from before post-quantum Pigeon. The owner must share a new one.
   case legacy
 }
@@ -36,7 +37,7 @@ struct ContactCard: Equatable {
     } catch PigeonError.LegacyContactCard {
       throw .legacy
     } catch {
-      throw .invalid
+      throw .undecodable(error)
     }
   }
 
@@ -44,7 +45,7 @@ struct ContactCard: Equatable {
   init(parsing string: String) throws(ContactCardError) {
     let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
     let encoded = Self.cardPayload(from: trimmed) ?? trimmed
-    guard let raw = Data(base64URLEncoded: encoded) else { throw .invalid }
+    guard let raw = Data(base64URLEncoded: encoded) else { throw .notBase64 }
     try self.init(bytes: raw)
   }
 

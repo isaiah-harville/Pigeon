@@ -21,6 +21,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
+      - uses: Harville-Labs/xfmt@debdb59a91ea84797800060ba603a91e9a5ef9c9  # v0.6.0
         with:
           args: --skip clippy --skip cargo-deny --skip go-vet --skip python-types --skip swiftlint

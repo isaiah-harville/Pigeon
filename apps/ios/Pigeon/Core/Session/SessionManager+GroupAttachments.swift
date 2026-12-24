@@ -20,7 +20,7 @@ extension SessionManager {
         attachments: attachments)
     } catch {
       for attachment in attachments { mediaStore?.remove(attachment.id) }
-      throw AttachmentSendError.saveFailed
+      throw AttachmentSendError.saveFailed(cause: error)
     }
     uploadGroupAttachments(entryID: entry.id, groupID: group.groupID)
   }
@@ -50,7 +50,7 @@ extension SessionManager {
     _ uploaded: [MessageAttachment], entryID: String, groupID: Data
   ) throws {
     editAttachments(at: .group(groupID: groupID, entryID: entryID)) { $0 = uploaded }
-    guard persist() else { throw AttachmentSendError.saveFailed }
+    guard persist() else { throw AttachmentSendError.saveFailed() }
     try handGroupEntry(entryID, in: groupID)
   }
 

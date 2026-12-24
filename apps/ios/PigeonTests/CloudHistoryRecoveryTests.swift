@@ -85,7 +85,9 @@ final class CloudHistoryRecoveryTests: CloudHistoryTestCase {
       try await session.deleteHistoryFromICloud()
       XCTFail("the copy is still there")
     } catch {
-      XCTAssertEqual(error as? CleanSlateError, .notDeletedFromICloud)
+      guard case CleanSlateError.notDeletedFromICloud = error else {
+        return XCTFail("unexpected \(error)")
+      }
     }
     XCTAssertEqual(try iCloud(session).mode, .deleting)
 

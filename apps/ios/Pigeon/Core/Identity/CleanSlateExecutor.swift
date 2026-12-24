@@ -2,12 +2,12 @@ import CryptoKit
 import Darwin
 import Foundation
 
-enum CleanSlateError: Error, Equatable {
+enum CleanSlateError: Error {
   case wipeFailed
-  case identityRotationFailed
-  case vaultRotationFailed
-  case recoveryStateFailed
-  case serviceRestartFailed
+  case identityRotationFailed(any Error)
+  case vaultRotationFailed(cause: (any Error)? = nil)
+  case recoveryStateFailed(cause: (any Error)? = nil)
+  case serviceRestartFailed(cause: (any Error)? = nil)
   case notDeletedFromICloud
 }
 
@@ -27,12 +27,12 @@ enum CleanSlateExecutor {
     do {
       try rotateIdentity()
     } catch {
-      throw CleanSlateError.identityRotationFailed
+      throw CleanSlateError.identityRotationFailed(error)
     }
     do {
       try rotateVault()
     } catch {
-      throw CleanSlateError.vaultRotationFailed
+      throw CleanSlateError.vaultRotationFailed(cause: error)
     }
   }
 }
@@ -75,12 +75,12 @@ struct CleanSlateRecovery {
   func begin() throws {
     if isPending {
       guard try markerData() == Self.pendingMarker else {
-        throw CleanSlateError.recoveryStateFailed
+        throw CleanSlateError.recoveryStateFailed()
       }
       _ = try targets()
       return
     }
-    guard let url else { throw CleanSlateError.recoveryStateFailed }
+    guard let url else { throw CleanSlateError.recoveryStateFailed() }
     try identityStage.delete()
     try vaultStage.delete()
     try identityStage.set(Self.randomKey(), accessibility: .whenUnlocked)
@@ -93,12 +93,12 @@ struct CleanSlateRecovery {
     } catch {
       try? identityStage.delete()
       try? vaultStage.delete()
-      throw CleanSlateError.recoveryStateFailed
+      throw CleanSlateError.recoveryStateFailed(cause: error)
     }
   }
 
   func finish() throws {
-    guard let url else { throw CleanSlateError.recoveryStateFailed }
+    guard let url else { throw CleanSlateError.recoveryStateFailed() }
     try Self.cleanupMarker.write(
       to: url,
       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -114,9 +114,9 @@ struct CleanSlateRecovery {
     try identityStage.delete()
     try vaultStage.delete()
     guard try identityStage.get() == nil, try vaultStage.get() == nil else {
-      throw CleanSlateError.recoveryStateFailed
+      throw CleanSlateError.recoveryStateFailed()
     }
-    guard let url else { throw CleanSlateError.recoveryStateFailed }
+    guard let url else { throw CleanSlateError.recoveryStateFailed() }
     try FileManager.default.removeItem(at: url)
     try Self.synchronizeDirectory(url.deletingLastPathComponent())
     return true
@@ -125,7 +125,7 @@ struct CleanSlateRecovery {
   func targets() throws -> (identitySeed: Data, vaultKey: Data) {
     guard let identitySeed = try identityStage.get(), identitySeed.count == 32,
       let vaultKey = try vaultStage.get(), vaultKey.count == 32
-    else { throw CleanSlateError.recoveryStateFailed }
+    else { throw CleanSlateError.recoveryStateFailed() }
     return (identitySeed, vaultKey)
   }
 
@@ -134,7 +134,7 @@ struct CleanSlateRecovery {
   }
 
   private func markerData() throws -> Data {
-    guard let url else { throw CleanSlateError.recoveryStateFailed }
+    guard let url else { throw CleanSlateError.recoveryStateFailed() }
     return try Data(contentsOf: url)
   }
 
@@ -147,8 +147,8 @@ struct CleanSlateRecovery {
 
   private static func synchronizeDirectory(_ url: URL) throws {
     let descriptor = open(url.path, O_RDONLY)
-    guard descriptor >= 0 else { throw CleanSlateError.recoveryStateFailed }
+    guard descriptor >= 0 else { throw CleanSlateError.recoveryStateFailed() }
     defer { close(descriptor) }
-    guard fsync(descriptor) == 0 else { throw CleanSlateError.recoveryStateFailed }
+    guard fsync(descriptor) == 0 else { throw CleanSlateError.recoveryStateFailed() }
   }
 }

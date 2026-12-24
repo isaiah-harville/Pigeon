@@ -7,12 +7,12 @@ enum AttachmentLocation: Hashable {
   case group(groupID: Data, entryID: String)
 }
 
-enum AttachmentSendError: LocalizedError, Equatable {
+enum AttachmentSendError: LocalizedError {
   case unavailable
   case requestPending
   case tooMany
   case tooLarge
-  case saveFailed
+  case saveFailed(cause: (any Error)? = nil)
 
   var errorDescription: String? {
     switch self {
@@ -47,7 +47,7 @@ extension SessionManager {
     message.attachments = attachments
     guard record(message, for: contact.id) else {
       for attachment in attachments { mediaStore?.remove(attachment.id) }
-      throw AttachmentSendError.saveFailed
+      throw AttachmentSendError.saveFailed()
     }
     uploadDirectAttachments(messageID: message.id, contactID: contact.id)
   }
@@ -73,7 +73,7 @@ extension SessionManager {
         try store.save(id, from: variant.url)
       } catch {
         for attachment in sealed { store.remove(attachment.id) }
-        throw AttachmentSendError.saveFailed
+        throw AttachmentSendError.saveFailed(cause: error)
       }
       sealed.append(MessageAttachment(
         id: id, mediaType: variant.mediaType, fileName: item.fileName, size: variant.size,

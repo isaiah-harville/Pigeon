@@ -47,7 +47,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy
-        uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
+        uses: Harville-Labs/xfmt@debdb59a91ea84797800060ba603a91e9a5ef9c9  # v0.6.0
         with:
           args: --only clippy
 
@@ -75,7 +75,7 @@ jobs:
           go-version-file: proto/directory/go/go.mod
           cache-dependency-path: proto/directory/go/go.sum
       - name: Vet
-        uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
+        uses: Harville-Labs/xfmt@debdb59a91ea84797800060ba603a91e9a5ef9c9  # v0.6.0
         with:
           args: --only go-vet
       - name: Test against the golden lists
@@ -89,6 +89,6 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
         with:
           tool: cargo-deny@0.22.2
-      - uses: Harville-Labs/xfmt@5b88b1b1b2c6647cdfde4f737d70388c42e1c1c1  # v0.4.0
+      - uses: Harville-Labs/xfmt@debdb59a91ea84797800060ba603a91e9a5ef9c9  # v0.6.0
         with:
           args: --only cargo-deny

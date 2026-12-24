@@ -304,3 +304,23 @@ async fn a_token_apns_reports_dead_is_deleted_for_good() {
     assert_eq!(tokens(&registry, "mb"), ["aa"]);
     assert!(!on_disk(dir.path(), DEAD_TOKEN));
 }
+
+#[test]
+fn an_unreadable_key_keeps_its_cause_out_of_the_message() {
+    let config = ApnsConfig {
+        team_id: "team".into(),
+        key_id: "key".into(),
+        topic: "topic".into(),
+        host: "localhost".into(),
+        key: ApnsKey::Path("/nonexistent/key.p8".into()),
+        alert: ApnsAlert::default(),
+    };
+
+    let error = ApnsGateway::new(config).err().unwrap();
+
+    assert_eq!(error.to_string(), "cannot read APNS key");
+    assert!(matches!(
+        error,
+        GatewayError::KeyUnreadable(cause) if cause.kind() == std::io::ErrorKind::NotFound
+    ));
+}

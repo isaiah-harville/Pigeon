@@ -86,7 +86,7 @@ nonisolated enum MediaPreparer {
       let jpeg = BoundedImage.jpeg(image, quality: photoQuality)
     else { throw MediaPreparationError.unreadable }
     let url = workspace.appendingPathComponent("photo.jpg")
-    try write(jpeg, to: url)
+    try jpeg.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
     return PreparedAttachment.Variant(
       url: url, mediaType: "image/jpeg", size: UInt64(jpeg.count),
       width: UInt32(image.width), height: UInt32(image.height))
@@ -99,7 +99,7 @@ nonisolated enum MediaPreparer {
       try await exportVideo(source, to: output)
     } catch {
       try? FileManager.default.removeItem(at: workspace)
-      throw MediaPreparationError.unreadable
+      throw error
     }
     let size = try fileSize(output)
     guard size <= maximumBytes else {
@@ -214,20 +214,8 @@ nonisolated enum MediaPreparer {
     let scoped = source.startAccessingSecurityScopedResource()
     defer { if scoped { source.stopAccessingSecurityScopedResource() } }
     let destination = workspace.appendingPathComponent(name)
-    do {
-      try FileManager.default.copyItem(at: source, to: destination)
-    } catch {
-      throw MediaPreparationError.unreadable
-    }
+    try FileManager.default.copyItem(at: source, to: destination)
     return destination
-  }
-
-  private static func write(_ data: Data, to url: URL) throws {
-    do {
-      try data.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
-    } catch {
-      throw MediaPreparationError.unreadable
-    }
   }
 
   private static func fileSize(_ url: URL) throws -> UInt64 {

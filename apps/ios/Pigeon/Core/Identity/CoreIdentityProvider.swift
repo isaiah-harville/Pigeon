@@ -118,10 +118,9 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
       }
     case .mls:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
+      let key = try mlsSigningKey()
       do {
-        return try mlsSigningKey().signature(for: message)
-      } catch let error as PlatformError {
-        throw error
+        return try key.signature(for: message)
       } catch {
         throw PlatformError.SigningFailed
       }
@@ -205,21 +204,15 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     generate: () throws -> (Key, Data)
   ) throws -> Key {
     let store = storeFactory.makeStore(account: account)
-    do {
-      if let stored = try store.get() {
-        guard stored.count == 32 else { throw PlatformError.InvalidOutput }
-        try store.setAccessibility(.whenUnlocked)
-        return try decode(stored)
-      }
-      let (key, seed) = try generate()
-      try store.set(seed, accessibility: .whenUnlocked)
-      guard try store.get() == seed else { throw PlatformError.Unavailable }
-      return key
-    } catch let error as PlatformError {
-      throw error
-    } catch {
-      throw PlatformError.Unavailable
+    if let stored = try store.get() {
+      guard stored.count == 32 else { throw PlatformError.InvalidOutput }
+      try store.setAccessibility(.whenUnlocked)
+      return try decode(stored)
     }
+    let (key, seed) = try generate()
+    try store.set(seed, accessibility: .whenUnlocked)
+    guard try store.get() == seed else { throw PlatformError.Unavailable }
+    return key
   }
 
   private func storedSeed(account: String) -> Data? {

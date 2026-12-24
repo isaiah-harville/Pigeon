@@ -79,12 +79,11 @@ final class CoreCheckpointStore: CheckpointStore, @unchecked Sendable {
     let persisted: PersistedCoreCheckpoint?
     do {
       persisted = try store.load(PersistedCoreCheckpoint.self)
-    } catch EncryptedStoreError.authenticationFailed,
-      EncryptedStoreError.invalidPayload
-    {
-      throw PlatformError.Corrupt
     } catch {
-      throw PlatformError.Unavailable
+      switch error {
+      case .authenticationFailed, .invalidPayload: throw PlatformError.Corrupt
+      case .locationUnavailable, .unreadable, .notErased: throw PlatformError.Unavailable
+      }
     }
 
     guard let persisted else { return nil }
