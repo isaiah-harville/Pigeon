@@ -131,7 +131,8 @@ deleted; do not reintroduce it.
   and the `sdk` profile, and UniFFI generates `pigeon.ffi`, which is gitignored. The
   hand-written `pigeon/__init__.py` re-exports it and adds `updates` and
   `drain_events`. The Python samples in the embedding guide come from its
-  `tests/test_quickstart.py`, `tests/test_live_persons.py`, `tests/test_live_approval.py`, and
+  `tests/test_quickstart.py`, `tests/test_live_persons.py`, `tests/test_live_approval.py`,
+  `tests/test_live_linking.py`, and
   `tests/directory_server.py`.
 - `crates/pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, output, and its
@@ -204,10 +205,10 @@ scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 `crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
 (`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
 and safety number (`identity/contact.rs`); `directory/` owns a host directory's
-signed device lists and the persons they describe (ADR 0018); `group/` owns the MLS group engine,
+signed device lists and the persons they describe (ADR 0018), and in `directory/linked/` what devices without a directory say of each other (ADR 0023); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
-with the 1:1 chat transactions in `client/transaction/pairwise/` and those that act for a whole person in `client/transaction/persons/` (`lists.rs` follows a device list, `header.rs` reads who a payload is from, `sending.rs` sends to every device, `waiting.rs` holds what waits for a device, `history_notes.rs` notes about old messages between a person's devices); `client/transaction/group_devices/` keeps each person's devices in a version 5 group in step with their list (`group/policy/persons.rs` is who is in one, `group/evidence.rs` what a commit carries to prove a change), and `group_devices/moving.rs` takes out admins who lost every device and moves the group to a new mailbox; `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
+with the 1:1 chat transactions in `client/transaction/pairwise/` and those that act for a whole person in `client/transaction/persons/` (`lists.rs` follows a device list, `header.rs` reads who a payload is from, `sending.rs` sends to every device, `waiting.rs` holds what waits for a device, `history_notes.rs` notes about old messages between a person's devices, `linking.rs` links and removes devices, `linked.rs` tells and hears of them); `client/transaction/group_devices/` keeps each person's devices in a version 5 group in step with their list (`group/policy/persons.rs` is who is in one, `group/evidence.rs` what a commit carries to prove a change), and `group_devices/moving.rs` takes out admins who lost every device and moves the group to a new mailbox; `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `crates/pigeon-core/tests/`.
@@ -220,8 +221,8 @@ that versions before 2.6.0 drove),
 `crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, a user's recovery key in `history/recovery.rs`, asking for and approving old messages on a new device in `approval/` (the code, the notes that agree on it, and the bundles), the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, linking devices that have no directory in `linking/` (the QR code, the notes that agree on a code, and linked devices in groups), the code that two devices show in `device_code.rs`, contact changes that survive a crash between core and directory in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, a user's recovery key in `history/recovery.rs`, asking for and approving old messages on a new device in `approval/` (the notes that agree on a code, and the bundles), the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
@@ -259,7 +260,7 @@ notification service extension runs it). Scenarios live in
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
 coordinator receipts, and recovery, the identity move, attachments,
-message changes and receipts, sealed sender, device lists, groups of persons, sealed history, approving a device for old messages, and the backup that a recovery key opens, with `properties.tsv` (expected results) and `mutants.tsv`
+message changes and receipts, sealed sender, device lists, groups of persons, sealed history, approving a device for old messages, the backup that a recovery key opens, linked devices, and the code that links one, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
@@ -416,7 +417,7 @@ those files. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
-`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts, edits, deletes, read receipts, and typing in 1:1 chats and groups with a forged group edit refused,
+`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, devices linked and removed without a directory, also with a contact on a released client, delivery receipts, edits, deletes, read receipts, and typing in 1:1 chats and groups with a forged group edit refused,
 redelivery after a crash, a relay restart with deposits in flight, a contact's relay seeing the connection
 close once it stored a message, one connection each to a shared relay, peers on
 different relays, a card with two relays while one is down, first contact

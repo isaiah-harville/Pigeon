@@ -125,10 +125,14 @@ impl Client {
     }
 
     /// This user's card for a person, whose devices the core gives it to until
-    /// each has written back. A contact who has no account knows the user.
+    /// each has written back. A contact who has no account knows the user, but may
+    /// not know that this device is theirs, if another one linked it.
     fn introduction(&self, to: &PersonId) -> Result<Vec<u8>, ClientError> {
         match to {
             PersonId::Account(_) => self.card(),
+            PersonId::Device(_) if self.core.own_account()?.is_some_and(|own| own.is_linked()) => {
+                self.card()
+            }
             PersonId::Device(_) => Ok(Vec::new()),
         }
     }

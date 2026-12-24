@@ -26,7 +26,8 @@ pub struct PinnedDirectory {
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct Person {
     pub person_id: String,
-    /// Absent for a contact with no account, who is one device.
+    /// Absent for a contact with no account, who is one device or linked
+    /// several.
     pub account: Option<DirectoryAccount>,
     /// The devices that get what is sent to this person, oldest first, and
     /// then the rejected ones.
@@ -34,7 +35,8 @@ pub struct Person {
     /// The user compared safety numbers with every device that gets messages.
     /// A device added later makes it false again.
     pub is_verified: bool,
-    /// Absent until the client was given a list for the account.
+    /// Absent until the client was given a list for the account, and for linked
+    /// devices.
     pub list: Option<DeviceListInfo>,
 }
 
@@ -43,7 +45,7 @@ pub struct PersonDevice {
     pub member_id: String,
     /// The name on the device's card, or empty when this client has no card.
     pub name: String,
-    /// The list version that added the device, or absent with no list.
+    /// The list version that added the device, or absent with no `list`.
     pub added_version: Option<u64>,
     /// The device named the account itself. Until then its messages do not
     /// count as this person's.
@@ -210,6 +212,7 @@ pub(super) fn recipient(id: &str) -> Result<PersonId, ClientError> {
 
 fn record(client: &Client, person: &pigeon_core::Person) -> Result<Person, ClientError> {
     let held = person.list();
+    let signed = held.filter(|_| !person.is_linked());
     let device = |member: &MemberId, is_rejected: bool| {
         let member_id = hex::encode(member.as_bytes());
         let listed = held.and_then(|held| {
@@ -225,7 +228,9 @@ fn record(client: &Client, person: &pigeon_core::Person) -> Result<Person, Clien
                 .map(|device| sanitize_name(device.card.name()))
                 .or_else(|| Some(contact?.name.clone()))
                 .unwrap_or_default(),
-            added_version: listed.map(|device| device.added_version),
+            added_version: listed
+                .filter(|_| signed.is_some())
+                .map(|device| device.added_version),
             is_confirmed: person.speaks_through(member),
             is_rejected,
             member_id,
@@ -239,14 +244,17 @@ fn record(client: &Client, person: &pigeon_core::Person) -> Result<Person, Clien
         .filter(|member| !effective.contains(member));
     Ok(Person {
         person_id: conversation_id(&person.id()),
-        account: person.account().map(|name| Account::from(name).into()),
+        account: person
+            .account()
+            .filter(|name| !name.is_linked())
+            .map(|name| Account::from(name).into()),
         devices: effective
             .iter()
             .map(|member| device(member, false))
             .chain(rejected.map(|member| device(&member, true)))
             .collect(),
         is_verified: client.is_verified(&person.id())?,
-        list: held.map(|held| DeviceListInfo {
+        list: signed.map(|held| DeviceListInfo {
             version: held.list().version(),
             issued_at_ms: held.list().issued_at_ms(),
             digest: hex::encode(held.digest()),

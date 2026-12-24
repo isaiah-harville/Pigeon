@@ -122,6 +122,9 @@ impl Client {
     /// answered over that chat; its `GroupCreated` event names it. A large
     /// group forms with as many members as fit one commit, and the rest are
     /// added in batches after it.
+    ///
+    /// Someone who linked several devices joins with each one that has a chat
+    /// with this device, and so does this user.
     pub fn create_group(
         &mut self,
         name: &str,
@@ -129,15 +132,9 @@ impl Client {
         relay_url: &str,
         coordinator: SigningPublicKey,
     ) -> Result<(), ClientError> {
-        if members.len() >= MAX_GROUP_MEMBERS {
-            return Err(GroupError::TooManyMembers {
-                max: MAX_GROUP_MEMBERS,
-            }
-            .into());
-        }
+        check_size(members.len())?;
         self.check_group_room(members)?;
-        let contacts = self.snapshot()?.pairwise_contacts;
-        let mut identities = Vec::with_capacity(members.len());
+        let mut identities = self.own_devices_to_invite()?;
         for (index, member) in members.iter().enumerate() {
             if members[..index]
                 .iter()
@@ -145,8 +142,13 @@ impl Client {
             {
                 return Err(GroupError::DuplicateMember(member.name.clone()).into());
             }
-            identities.push(self.member_identity(member, &contacts)?);
+            for identity in self.devices_to_invite(member)? {
+                if !identities.contains(&identity) {
+                    identities.push(identity);
+                }
+            }
         }
+        check_size(identities.len())?;
         self.execute(ClientCommand::create_group(
             format!("create-group:{}", new_uuid()),
             name,
@@ -328,6 +330,15 @@ impl Client {
             None => Reading::NOTHING,
         }
     }
+}
+
+fn check_size(others: usize) -> Result<(), GroupError> {
+    if others >= MAX_GROUP_MEMBERS {
+        return Err(GroupError::TooManyMembers {
+            max: MAX_GROUP_MEMBERS,
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn group_event(body: proto::app_event::Body, members: &Members) -> Option<EventBody> {

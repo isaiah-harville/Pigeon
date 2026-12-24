@@ -10,10 +10,11 @@ use zeroize::Zeroizing;
 
 use super::fact::{
     ContactFact, Content, Conversation, DeletionFact, EditFact, FactId, HistoryFact, MediaFact,
-    MessageFact, MessageRef, Place, ReactionFact, Reply, person_bytes, person_from,
+    MessageFact, MessageRef, Place, ReactionFact, Reply, person_from,
 };
 use super::key::HistoryKeyId;
 use crate::attachment::Attachment;
+use crate::client::device_code::person_bytes;
 use crate::event::LinkPreview;
 
 #[derive(Clone, PartialEq, Message)]

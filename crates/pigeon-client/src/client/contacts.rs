@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Message requests and blocking. The core enforces both: it caps waiting
+//! Adding contacts, message requests, and blocking. The core enforces both: it caps waiting
 //! requests and drops a blocked member's KeyPackages. The directory mirrors
 //! them so a host can list requests and blocked members by name.
 
 use std::collections::HashMap;
 
-use pigeon_core::{AccountName, MemberId};
+use pigeon_core::{AccountName, MemberId, wire_proto as proto};
 
-use super::{Client, ClientError, Contact, Relationship};
-use crate::card;
+use super::{Client, ClientError, Contact, Relationship, TrustLevel, new_uuid};
+use crate::card::{self, VerifiedCard};
 use crate::directory::{Account, Blocked, ContactChange};
 
 /// The chat with one contact.
@@ -25,6 +25,118 @@ pub struct Chat {
 }
 
 impl Client {
+    /// Adds a contact from a card. `mutual` means both sides added each other
+    /// in person (QR swap), can message freely, and are verified in person;
+    /// otherwise this is an unverified message request the other side must
+    /// accept. Adding a known contact's card refreshes its relays only.
+    pub fn add_contact(&mut self, input: &str, mutual: bool) -> Result<Contact, ClientError> {
+        let verified = card::verify(&card::decode_input(input)?)?;
+        if verified.member_id == self.member_id() {
+            return Err(ClientError::NotAllowed("that is your own card"));
+        }
+        self.refuse_blocked_person(&verified.member_id)?;
+        if let Some(existing) = self.find_by_member(&verified.member_id).cloned() {
+            return self.refresh_relays(existing, &verified);
+        }
+        let relationship = if mutual {
+            Relationship::Contact
+        } else {
+            Relationship::OutgoingRequest
+        };
+        let trust = if mutual {
+            TrustLevel::VerifiedInPerson
+        } else {
+            TrustLevel::Unverified
+        };
+        self.add(verified, relationship, trust)
+    }
+
+    /// Adds a new contact. When their KeyPackage arrived first, the core
+    /// holds them as a waiting request. Both sides then chose each other, so
+    /// adding them accepts it, as the app does, also when `relationship` asks
+    /// for a request of this user's own.
+    pub(super) fn add(
+        &mut self,
+        card: VerifiedCard,
+        relationship: Relationship,
+        trust: TrustLevel,
+    ) -> Result<Contact, ClientError> {
+        let member = card.member_id;
+        let contact = Contact {
+            member_id: hex::encode(member.as_bytes()),
+            name: card.name,
+            relays: card.relay_urls,
+            relationship,
+            trust,
+            preferred_relay: None,
+            account: None,
+        };
+        self.change_contact(ContactChange::Add {
+            contact: contact.clone(),
+            card: card.encoded,
+        })?;
+        let added = self.find_by_member(&member).cloned().unwrap_or(contact);
+        if added.relationship == Relationship::IncomingRequest {
+            self.accept_quietly(&added)?;
+            return Ok(Contact {
+                relationship: Relationship::Contact,
+                ..added
+            });
+        }
+        Ok(added)
+    }
+
+    /// A contact's newer card moves where we deliver to them. Name, trust,
+    /// and relationship stay as they are.
+    pub(super) fn refresh_relays(
+        &mut self,
+        existing: Contact,
+        card: &VerifiedCard,
+    ) -> Result<Contact, ClientError> {
+        let registered = self.core_relationship(&card.member_id)?.is_some();
+        if registered && existing.relays == card.relay_urls {
+            return Ok(existing);
+        }
+        let refreshed = Contact {
+            relays: card.relay_urls.clone(),
+            preferred_relay: existing
+                .preferred_relay
+                .filter(|preferred| card.relay_urls.contains(preferred)),
+            ..existing
+        };
+        self.register_in_core(&new_uuid(), card, refreshed.relationship)?;
+        if let Some(stored) = self.directory.find_mut(&refreshed.member_id) {
+            *stored = refreshed.clone();
+        }
+        self.save()?;
+        Ok(refreshed)
+    }
+
+    /// `id` is fresh for each registration: after a block or decline the
+    /// same card must register again and send a fresh KeyPackage, not replay
+    /// the first.
+    pub(super) fn register_in_core(
+        &mut self,
+        id: &str,
+        card: &VerifiedCard,
+        relationship: Relationship,
+    ) -> Result<(), ClientError> {
+        let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
+        self.execute_proto(
+            format!("register-pairwise-contact:{id}"),
+            proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
+                contact_card: card.encoded.clone(),
+                relay_url,
+                relationship: match relationship {
+                    Relationship::Contact => proto::PairwiseRelationship::Contact,
+                    Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
+                    Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
+                } as i32,
+                own_relay_urls: self.advertised_relays(),
+            }),
+        )
+    }
+
     /// Contacts whose message request waits for an answer, oldest first.
     pub fn requests(&self) -> impl Iterator<Item = &Contact> {
         self.directory

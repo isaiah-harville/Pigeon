@@ -41,6 +41,12 @@ mod invites;
 #[cfg(feature = "history")]
 mod late_changes;
 mod link_previews;
+mod linked_groups;
+#[cfg(feature = "history")]
+mod linked_history;
+mod linked_locked;
+mod linked_opt_in;
+mod linking;
 mod moves;
 mod partial_vaults;
 mod person_decisions;
@@ -171,6 +177,14 @@ fn message(body: &EventBody) -> Option<(&str, &str, bool)> {
         } => Some((from.name.as_str(), text.as_str(), *request)),
         _ => None,
     }
+}
+
+fn texts(events: &[EventBody]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(message)
+        .map(|(_, text, _)| text)
+        .collect()
 }
 
 fn delivered_to(bodies: &[EventBody], name: &str) -> bool {

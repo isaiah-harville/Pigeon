@@ -27,7 +27,8 @@ of those steps:
   (`device_approval.pv`).
 - A backup of message history that a recovery key opens (`recovery_backup.pv`).
 - Devices of one person that vouch for each other, with no directory
-  (`linked_devices.pv`).
+  (`linked_devices.pv`), and the code that a person types to link one
+  (`device_linking.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -1122,8 +1123,8 @@ the real ones, and sees every code as soon as a screen shows it.
 | `new-device-takes-what-its-older-device-gave` | What a new device takes from an older device of the same person, that device gave it. | The relay, or another device, replaces what is on the way. |
 | `only-the-persons-devices-give-old-messages` (known gap) | Expected to fail. It says that a new device takes old messages from the person's own devices only. | See the finding below. |
 
-Code: `crates/pigeon-client/src/client/approval/` (`code.rs` `commitment`, `code`;
-`handshake.rs` `start_over`, `say_hello`, `hear_hello`, `hear_challenge`,
+Code: `crates/pigeon-client/src/client/device_code.rs` (`commitment`, `code`) and
+`crates/pigeon-client/src/client/approval/` (`handshake.rs` `start_over`, `say_hello`, `hear_hello`, `hear_challenge`,
 `hear_reveal`; `mod.rs` `pending_approvals`, `history_codes`, `approve_history`;
 `transfer.rs` `next_upload`, `tell_of_bundles`, `hear_bundle`, `fetched`).
 
@@ -1240,9 +1241,44 @@ Code: `crates/pigeon-core/src/directory/linked/` (`check_signatures`, `stands`,
 
 The model takes from MLS that a chat proves who wrote. It has three devices for a person,
 and a contact hears of one link, one removal, and one more link. It does not cover two
-devices that remove each other, how statements merge in other orders, limits, or lost
-statements. `crates/pigeon-core/src/directory/linked/tests.rs` and
-`crates/pigeon-core/tests/linked_schedule.rs` test those.
+devices that remove each other, how statements merge in other orders, limits, lost
+statements, malformed ones, a consent that is taken back, or what the user's own devices
+tell each other about a contact (`stage_learn_links`).
+`crates/pigeon-core/src/directory/linked/tests.rs` and
+`crates/pigeon-core/tests/linked_schedule.rs`, `linked_devices.rs`, and `linked_hostile.rs`
+test those.
+
+### Typing a code to link a device (`device_linking.pv`)
+
+A person scans the QR code of a new device with one they have, types a code from that one
+into the new one, and confirms ([design](../docs/design/linked-devices.md#linking-a-device)).
+The attacker is the network and the relay. It has a photo of every QR code and sees every
+typed code as soon as a screen shows it.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `new-device-agrees-only-to-its-own-person` | A new device agrees only to a device of the person who holds it, whoever scanned its QR code first. | Someone with a photo of the screen takes the new device for their own person, and what the user writes on it goes to them. |
+| `new-device-agrees-to-that-person-id` | The person id that it agrees to is the one of that person. | A device in the middle swaps the person. |
+| `person-links-only-a-device-they-hold-and-that-agreed` | If a person scans only their own new devices, each device they link is one of those and agreed to it. | A stranger's device joins and reads new messages. |
+| `person-links-no-stranger-whatever-they-scan` (known gap) | Expected to fail. It is the property above without the condition on what the person scans. | See the finding below. |
+
+Code: `crates/pigeon-client/src/client/device_code.rs` (`commitment`, `code`) and
+`crates/pigeon-client/src/client/linking/` (`offer.rs`; `mod.rs` `offer_link`, `scan_link`,
+`enter_link_code`, `confirm_link`; `handshake.rs` `hear_link_hello`, `hear_link_challenge`,
+`hear_link_reveal`, `hear_link_consent`).
+
+#### Findings
+
+1. **A person can be talked into linking a stranger's device.** ProVerif finds the attack
+   on `person-links-no-stranger-whatever-they-scan`: the person scans a code that the
+   stranger made, passes on the typed code, and confirms. A host says what the prompt
+   means, and every device and contact gets a notice.
+2. **The typed code carries the proof, not the secret in the QR code.** The secret keeps
+   away devices that never saw the screen.
+
+The model takes from MLS that a chat is secret and authentic. It does not cover the time
+limit, the limit of three wrong codes, a blind guess, cancelling, or restarts. The Rust
+tests in `crates/pigeon-client/src/client/tests/linking.rs` cover all but the guess.
 
 ## Each property can fail
 
@@ -1370,6 +1406,10 @@ nothing, so CI runs these on every change too.
 | `consent-names-no-person` | `consent_transcript` leaves out the person and the linking device | device joins only a person it agreed to |
 | `removal-from-outside-the-chat` | `stage_hear_links` takes a statement that no chat authenticated | only the person's devices remove one |
 | `removal-by-any-sender` | `takes_word_of` accepts any sender | only the person's devices remove one |
+| `link-without-the-typed-code` | `enter_link_code` stops comparing the code | both properties of a new device that agrees |
+| `link-nonce-not-committed-to` | `hear_link_reveal` stops checking the commitment | both properties of a new device that agrees |
+| `link-code-names-no-device` | the commitment and the code leave out the devices and the person | both properties of a new device that agrees |
+| `link-without-an-answer` | `confirm_link` works before the new device agreed | linking only a device that agreed |
 | `links-of-a-removed-device-stand` | `stands` ignores the kept list | removed device links nobody |
 | `link-undoes-a-removal` | `current` counts a removed device that has a link | removed device never comes back, removed device is not believed |
 | `removed-device-still-speaks` | `takes_word_of` accepts a removed device | removed device is not believed |

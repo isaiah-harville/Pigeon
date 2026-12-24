@@ -124,11 +124,25 @@ impl Devices {
         index
     }
 
+    /// Clients of an app with no directory.
+    pub(super) fn alone(names: &[&str]) -> Self {
+        let mut devices = Self::unsigned(&[]);
+        for name in names {
+            devices.open_alone(name);
+        }
+        devices
+    }
+
     pub(super) fn open(&mut self, name: &str) -> usize {
+        let index = self.open_alone(name);
+        pin(&mut self.clients[index]);
+        index
+    }
+
+    pub(super) fn open_alone(&mut self, name: &str) -> usize {
         let dir = tempfile::tempdir().unwrap();
         let index = self.clients.len();
-        let mut client = client(dir.path(), &format!("{name} {index}"), RELAY);
-        pin(&mut client);
+        let client = client(dir.path(), &format!("{name} {index}"), RELAY);
         self.dirs.push(dir);
         self.clients.push(client);
         self.names.push(name.to_owned());
@@ -176,16 +190,30 @@ impl Devices {
         std::mem::replace(&mut self.clients[index], client)
     }
 
-    #[cfg(feature = "history")]
     pub(super) fn put(&mut self, index: usize, client: Client) {
         self.clients[index] = client;
     }
 
     pub(super) fn reopen(&mut self, index: usize) {
+        self.reopen_alone(index);
+        pin(&mut self.clients[index]);
+    }
+
+    pub(super) fn reopen_alone(&mut self, index: usize) {
         drop(self.take(index));
-        let mut client = reopen(self.dirs[index].path());
-        pin(&mut client);
-        self.clients[index] = client;
+        self.clients[index] = reopen(self.dirs[index].path());
+    }
+
+    /// The two swapped cards in person.
+    pub(super) fn befriend(&mut self, one: usize, other: usize) {
+        let cards = [one, other].map(|index| self.clients[index].card().unwrap());
+        self.clients[one]
+            .add_contact(&card::qr_payload(&cards[1]), true)
+            .unwrap();
+        self.clients[other]
+            .add_contact(&card::qr_payload(&cards[0]), true)
+            .unwrap();
+        self.settle();
     }
 
     pub(super) fn id(&self, index: usize) -> String {

@@ -62,12 +62,12 @@ impl SecureIdentity for DeviceKeys {
     }
 }
 
-fn hosted(dir: &Path, keys: &Arc<DeviceKeys>, name: &str) -> Client {
+pub(super) fn hosted(dir: &Path, keys: &Arc<DeviceKeys>, name: &str) -> Client {
     let vault = Vault::create_with_key(dir, &VAULT_KEY).unwrap();
     Client::create_with_host_keys(Arc::new(vault), keys.clone(), name, vec![RELAY.into()]).unwrap()
 }
 
-fn try_open(dir: &Path, keys: HostKeys) -> Result<Client, ClientError> {
+pub(super) fn try_open(dir: &Path, keys: HostKeys) -> Result<Client, ClientError> {
     Client::open_with_host_keys(Arc::new(Vault::open_with_key(dir, &VAULT_KEY)?), keys)
 }
 

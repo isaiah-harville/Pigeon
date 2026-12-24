@@ -14,7 +14,7 @@ use super::events::Reading;
 use super::person_events::{named, own_action};
 use super::{Client, ClientError, Contact, Relationship, TrustLevel, derived_uuid, new_uuid};
 use crate::card;
-use crate::directory::{Account, ContactChange, ContactStep, conversation_id};
+use crate::directory::{Account, Blocked, ContactChange, ContactStep, conversation_id};
 use crate::event::OwnAction;
 
 impl Client {
@@ -93,6 +93,14 @@ impl Client {
             .map_or_else(Vec::new, |state| {
                 encoded_card(contact, state.mailbox_address)
             }))
+    }
+
+    /// What a device of the user's needs to know about a contact they have.
+    pub(super) fn accepted(
+        &self,
+        contact: &Contact,
+    ) -> Result<proto::ContactDecision, ClientError> {
+        Ok(decision(Kind::Accepted, contact, self.card_of(contact)?))
     }
 
     /// Does what the user decided on another of their devices. The event is
@@ -220,6 +228,7 @@ impl Client {
             Some(account) if self.core.person(&account.person_id())?.is_some() => {
                 self.accept_person(&account.person_id())
             }
+            Some(account) if account.is_linked() => Ok(()),
             Some(account) => {
                 self.want_list(&account);
                 let awaited = Account::from(&account);
@@ -231,6 +240,15 @@ impl Client {
             None => Ok(()),
         }
     }
+}
+
+pub(super) fn blocked(blocked: &Blocked) -> proto::ContactDecision {
+    about(
+        Kind::Blocked,
+        &blocked.member_id,
+        &blocked.account,
+        &blocked.name,
+    )
 }
 
 fn about(

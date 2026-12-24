@@ -49,9 +49,10 @@ impl Client {
         )?)
     }
 
-    /// The account this device belongs to, if the host has said.
+    /// The account this device belongs to, if the host has said. Linked devices
+    /// have none: see [`Client::linked_devices`].
     pub fn account(&self) -> Result<Option<AccountName>, ClientError> {
-        Ok(self.core.own_account()?)
+        Ok(self.core.own_account()?.filter(|own| !own.is_linked()))
     }
 
     /// Takes an encoded device list from the host's directory and returns the
@@ -235,9 +236,8 @@ impl Client {
         let mut accounts: Vec<_> = theirs.into_iter().chain(own).collect();
         accounts.dedup();
         accounts.retain(|account| {
-            self.core
-                .list_refreshed_at_ms(account)
-                .is_none_or(|given| given < oldest)
+            let given = self.core.list_refreshed_at_ms(account);
+            !account.is_linked() && given.is_none_or(|given| given < oldest)
         });
         Ok(accounts)
     }

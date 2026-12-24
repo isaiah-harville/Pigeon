@@ -207,6 +207,30 @@ encryption. Relays learn routing metadata but never plaintext.
     The person's other devices are not affected.
   - Everyone a device writes to learns its account id. A relay doesn't, because
     the id is inside the encrypted message.
+- In an app without accounts, a person's devices can vouch for each other
+  ([ADR 0023](adr/0023-linked-devices-vouch-for-each-other.md),
+  [design](design/linked-devices.md)). The Pigeon app does not use this yet.
+  - The device that links another signs it with its own root key, and the new one signs that
+    it agrees. No key is shared or copied. Each device tells its contacts in its own
+    encrypted chat which devices it knows of.
+  - The new device shows a QR code. One that the user has scans it and shows a code, which
+    the user types on the new one and then confirms on the old one. Someone with a photo of
+    the QR code can answer it, but the user then has no code to type.
+  - A relay or a contact can't add a device, remove one, or bring one back. A statement
+    about linked devices can't take over an account of a directory, or the reverse.
+  - **Whoever has an unlocked device of the user can link and remove devices** until
+    another device removes it. If two devices remove each other, each contact goes with
+    the first removal it hears, so a thief who is first keeps that contact.
+  - **Someone who has not heard of a removal believes the removed device**: a contact who was
+    offline, one with an older app, and anyone it meets later.
+  - A person can be talked into scanning a stranger's code and confirming it.
+  - A new device is unverified, so its person is not verified in person any more until the
+    user compares safety numbers with it. Each chat gets a notice.
+  - In a group, linked devices are members of their own. A removed device that owns a
+    group can't be taken out of it.
+  - A contact learns how many devices the person has, with their names and relays, and which
+    were removed.
+  - `formal/linked_devices.pv` models the statements, and `formal/device_linking.pv` the code.
 - The core derives a 60-digit safety number from the two member ids. Each
   side's 30 digits come from its member id, iterated 5,200 times through
   SHA-512 under `pigeon.safety-number.v2`. The halves are ordered by member id,
@@ -1066,7 +1090,7 @@ the app's server, which can list any device, and the relay.
   changed list. **This protects only a user who compares the codes**, so the client takes
   an approval only with the code that the prompt showed.
 - Only a confirmed device that was on the list before the new one may give old messages.
-  The client needs a list from the last ten minutes to approve, and checks its own list
+  The client needs a list from the last ten minutes to approve, except for linked devices, and checks its own list
   before every bundle. A device that is dropped or rejected gets no more, but keeps what it
   got. "Not now" stops a transfer too, but not the few bundles that a relay already has.
   The client cannot tell if the server hides a newer list. A removed device whose

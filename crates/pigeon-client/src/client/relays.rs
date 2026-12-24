@@ -58,6 +58,7 @@ impl Client {
         self.directory.pending_move = Some(new_uuid());
         self.save()?;
         self.note_relays()?;
+        self.keep_linked_card()?;
         self.announce_move()
     }
 

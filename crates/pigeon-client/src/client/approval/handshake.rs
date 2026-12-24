@@ -8,13 +8,12 @@
 use pigeon_core::{ClientCommand, Error as CoreError, MemberId, Person, wire_proto as proto};
 use proto::history_note::Body as Note;
 
-use super::code::{Devices, Nonce, commitment};
 use super::state::{Answer, Label, Tally, Tries};
 use super::{Asked, Request, added_version, key};
 use crate::client::contact_steps::stopped_here;
+use crate::client::device_code::{APPROVAL, Devices, Nonce, commitment, nonce};
 use crate::client::events::Reading;
 use crate::client::{Client, ClientError, card, derived_uuid, now_ms};
-use crate::history::HistoryError;
 
 /// How long a device waits for an answer before it says something again. What it
 /// said may have been dropped from a full queue, or expired on a relay.
@@ -100,10 +99,11 @@ impl Client {
             return Ok(());
         };
         let devices = Devices {
-            new: &me,
-            older: device,
+            purpose: &APPROVAL,
+            committer: &me,
+            other: device,
         };
-        let commitment = commitment(devices, &asked.nonce);
+        let commitment = commitment(devices, &[], &asked.nonce);
         let id = format!("hello:{}:{}", hex::encode(commitment), asked.asked_at_ms);
         let hello = proto::HistoryHello {
             name: label.name.clone(),
@@ -267,10 +267,11 @@ impl Client {
             return Ok(());
         };
         let devices = Devices {
-            new: from,
-            older: &me,
+            purpose: &APPROVAL,
+            committer: from,
+            other: &me,
         };
-        if request.nonce.is_some() || commitment(devices, &nonce) != request.commitment {
+        if request.nonce.is_some() || commitment(devices, &[], &nonce) != request.commitment {
             return Ok(());
         }
         request.nonce = Some(nonce);
@@ -335,10 +336,4 @@ fn one_more(tries: Option<&Tries>) -> Option<Tries> {
             count: 1,
         }),
     }
-}
-
-fn nonce() -> Result<Nonce, ClientError> {
-    let mut nonce = Nonce::default();
-    getrandom::getrandom(&mut nonce).map_err(|_| HistoryError::Entropy)?;
-    Ok(nonce)
 }

@@ -10,7 +10,6 @@
 //! module does for a device, it first checks that the device is still one of
 //! the user's and came after this one.
 
-mod code;
 mod handshake;
 mod news;
 mod state;
@@ -19,10 +18,10 @@ mod withdraw;
 
 use pigeon_core::{MemberId, Person};
 
-use self::code::Devices;
 pub(crate) use self::state::Approvals;
 use self::state::{Answer, Asked, Request};
 pub(crate) use self::transfer::{Fetch, Fetched, Job, Upload};
+use super::device_code::{self, APPROVAL, Devices};
 use super::{Client, ClientError, card, new_uuid, now_ms};
 use crate::event::{HistoryDirection, HistoryTransfer};
 
@@ -104,15 +103,16 @@ impl Client {
             }
             let listed = person.list().and_then(|list| list.card_of(&device));
             let devices = Devices {
-                new: &me,
-                older: &device,
+                purpose: &APPROVAL,
+                committer: &me,
+                other: &device,
             };
             codes.push(HistoryCode {
                 device,
                 name: card::sanitize_name(listed.map_or("", |card| card.name())),
-                code: asked
-                    .challenge
-                    .map(|challenge| code::code(devices, &person.id(), &asked.nonce, &challenge)),
+                code: asked.challenge.map(|challenge| {
+                    device_code::code(devices, &person.id(), &asked.nonce, &challenge)
+                }),
             });
         }
         Ok(codes)
@@ -151,7 +151,8 @@ impl Client {
     /// device identity alone, and ends when the device leaves the list.
     ///
     /// Fails with [`ClientError::DeviceListTooOld`] unless the host gave this
-    /// user's own device list in the last ten minutes.
+    /// user's own device list in the last ten minutes. Linked devices have no list to
+    /// fetch.
     pub fn approve_history(&mut self, device: &MemberId, code: &str) -> Result<(), ClientError> {
         self.require_history()?;
         self.drop_stale_approvals()?;
@@ -168,12 +169,12 @@ impl Client {
             .ok_or(ClientError::NotAllowed(
                 "that device has not answered yet; approve it once its code is here",
             ))?;
-        if !code::is_same(&shown, code) {
+        if !device_code::is_same(&shown, code) {
             return Err(ClientError::NotAllowed(
                 "that is not the code for this device now; show the user the prompt again",
             ));
         }
-        if let Some(own) = own {
+        if let Some(own) = own.filter(|own| !own.is_linked()) {
             let given = self.core.list_refreshed_at_ms(&own);
             if given.is_none_or(|given| given < now_ms() - FRESH_LIST_MS) {
                 return Err(ClientError::DeviceListTooOld);
@@ -232,12 +233,13 @@ impl Client {
     fn code_for(&self, person: &Person, device: &MemberId, request: &Request) -> Option<String> {
         let me = self.member_id();
         let devices = Devices {
-            new: device,
-            older: &me,
+            purpose: &APPROVAL,
+            committer: device,
+            other: &me,
         };
         request
             .nonce
-            .map(|nonce| code::code(devices, &person.id(), &nonce, &request.challenge))
+            .map(|nonce| device_code::code(devices, &person.id(), &nonce, &request.challenge))
     }
 
     fn require_history(&self) -> Result<(), ClientError> {
