@@ -233,9 +233,19 @@ encryption. Relays learn routing metadata but never plaintext.
     carries what one of those devices signed, and every member checks it. An admin can't add
     a device to someone or take one out of them. A removed device leaves the group, also as
     its owner, and can't come back. That needs some admin's app online, or any member's
-    if no admin has a device left. `formal/linked_groups.pv` models it.
+    if no admin has a device left. A device that was in the group before it was linked, and
+    did not run since, stays until an admin removes it by hand, and for good if it owns the
+    group. `formal/linked_groups.pv` models it.
   - In every other group, linked devices are members of their own. A removed device that
-    owns such a group can't be taken out of it.
+    owns such a group can't be taken out of it. One that does not stays until an admin's app
+    that reads linked devices is online, or an admin removes it by hand.
+  - The owner can upgrade such a group: a new one with the same people takes its place, and
+    the old one closes. Another device of the owner's can do it too, and leaves a lost one
+    behind. It happens only once every member's app has answered, so nobody is put into a
+    group that their app can't read. A stolen device of the owner's can start one as well,
+    and takes along the members who had not heard that it was removed when they answered.
+    They see it.
+    `formal/group_upgrade.pv` models it.
   - A contact learns how many devices the person has, with their names and relays, and which
     were removed.
   - `formal/linked_devices.pv` models the statements, and `formal/device_linking.pv` and

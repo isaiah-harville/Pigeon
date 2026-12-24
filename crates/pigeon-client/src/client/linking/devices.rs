@@ -27,12 +27,14 @@ pub struct LinkedDevice {
 pub struct Unlinked {
     /// The devices that were removed, the one asked for included.
     pub devices: Vec<MemberId>,
-    /// Groups, by id, that one of them stays in because no device of the
-    /// user's can take it out. If it owns the group, nobody can, so a host
-    /// suggests a new group. Otherwise another admin's app takes it out once
-    /// it hears, and it reads the group until then. A group of linked people is
-    /// here only if this user is no admin of it. An admin's device takes the
-    /// other one out, also if that one owned the group.
+    /// Groups, by id, that one of them stays in and reads for now, because no
+    /// device of the user's can take it out. If it owns a group of devices,
+    /// nobody can. A host then offers [`Client::upgrade_group`], which leaves the
+    /// device behind, if [`Client::group_upgrade`] is `Ready`, and a new group if
+    /// it is not. In any other group an admin can. The app of an admin who reads
+    /// linked devices does it by itself once it hears, so a host tells the user to
+    /// ask the others. A group of linked people is here if this user is no admin
+    /// of it, or if the device is still a person of its own there.
     pub still_in_groups: Vec<String>,
     /// Contacts, by member id, whose app never said that it reads linked
     /// devices, because it is older or has not written since. It may go on
@@ -155,7 +157,7 @@ impl Client {
                 is_out_of_reach || !can_act
             })
         };
-        let groups = self.groups()?.into_iter();
+        let groups = self.open_groups()?.into_iter();
         Ok(groups
             .filter(|group| !group.dissolved && is_stuck(group))
             .map(|group| group.group_id)

@@ -214,7 +214,7 @@ two groups, so the app can show that.
 there and names the new group. The app keeps showing the old chat. The relay drops the
 mailbox after 30 days without use.
 
-**Members see it.** An app gets `GroupJoined` for the new group, and `group_upgrade` links the two.
+**Members see it.** An app gets `GroupCreated` for the new group, and `group_upgrade` links the two.
 There is no new event, because apps on SDK 3.0.0 match every event. The guide tells apps to show
 a line in both chats: "Alice upgraded this group so that everyone's devices work in it."
 
@@ -256,14 +256,16 @@ Two limits are the same as in version 5. The group forgets a person who is remov
 removed devices, so an admin who adds them again must hold the newer statement. And a plain
 member's lost device stays until an admin's app is online.
 
-Three are new. A member of two groups can offer, in one that they own, the id of a new group that they
-know from the other. Members of the group that really became the new one are not affected. Someone
-else who took that offer can't be added to the new group until they leave the group with the offer.
-If a changed app on a removed device answers an upgrade as someone on their own, and the owner's app
-has not heard of the removal, it comes along as a separate person, whom an admin can remove. And a
-device that was in a version 6 group on its own, was linked by another one, and is lost before its
-app ran again, stays there as a person of its own. An admin can remove it. If it owns the group,
-nobody can. The guide says to keep the device open until linking ends.
+Three are new:
+
+- A member of two groups can keep someone who is only in one of them out of the other's new
+  group, until that person leaves the group they share with the member.
+- A removed device can come along in an upgrade as a person of its own, if the owner's app has not
+  heard of the removal. An admin can remove it.
+- A device that was in a version 6 group on its own stays there as a person of its own if it is lost
+  before its app ran again after it was linked. An admin can remove it. If it owns the group,
+  nobody can. The guide says to keep the device open until linking ends, and `still_in_groups`
+  names the group if the user's other device is in it.
 
 ## What each choice follows
 

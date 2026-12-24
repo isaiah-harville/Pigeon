@@ -21,6 +21,7 @@ use super::group_devices::{
     GroupPerson, HeldChange, Members, device_event, held_change, persons_of, shown_person,
 };
 use super::group_sends::group_send_command;
+use super::group_upgrade::is_upgraded;
 use super::send::{message_body, pointers};
 use super::{Client, ClientError, Contact, Draft, GroupError, new_uuid, now_ms};
 use crate::card;
@@ -300,7 +301,8 @@ impl Client {
         )
     }
 
-    /// The group, if this user is still a member and it is not dissolved.
+    /// The group, if this user is still a member and it is neither dissolved nor
+    /// upgraded to another one.
     pub(super) fn active_group(&self, group_id: &str) -> Result<proto::GroupState, ClientError> {
         let unknown = || GroupError::UnknownGroup(group_id.to_owned());
         let id = hex::decode(group_id).map_err(|_| unknown())?;
@@ -312,6 +314,7 @@ impl Client {
             .ok_or_else(unknown)?;
         let me = self.public_identity();
         if state.dissolved
+            || is_upgraded(&state)
             || !state
                 .member_identities
                 .iter()
@@ -438,7 +441,7 @@ pub(super) fn member_hex(identity: &[u8]) -> Option<String> {
     Some(hex::encode(MemberId::of(&key).as_bytes()))
 }
 
-fn members_hex(identities: &[Vec<u8>]) -> Vec<String> {
+pub(super) fn members_hex(identities: &[Vec<u8>]) -> Vec<String> {
     identities
         .iter()
         .filter_map(|identity| member_hex(identity))

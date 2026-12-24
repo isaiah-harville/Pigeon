@@ -181,7 +181,8 @@ pub enum GroupError {
     OtherCoordinator,
     /// This user's role in the group does not allow the change.
     NotPermitted,
-    /// The group is dissolved, or this user is no longer in it.
+    /// The group is dissolved or was upgraded to a new one, or this user is no
+    /// longer in it. See [`Client::group_upgrade`](super::Client::group_upgrade).
     Inactive,
     /// Another change this device made to the group waits for the relay
     /// coordinator to order it.
@@ -230,7 +231,9 @@ impl std::fmt::Display for GroupError {
                  there instead",
             ),
             Self::NotPermitted => f.write_str("your role in this group does not allow that change"),
-            Self::Inactive => f.write_str("this group is dissolved or you are no longer in it"),
+            Self::Inactive => f.write_str(
+                "this group is dissolved or was upgraded to a new one, or you are no longer in it",
+            ),
             Self::Busy => f.write_str(
                 "your previous change to this group is still being ordered; try again after its \
                  GroupChanged event",

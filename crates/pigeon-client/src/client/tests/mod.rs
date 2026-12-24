@@ -28,6 +28,7 @@ mod crashes;
 pub(crate) mod devices;
 mod group_persons;
 mod group_receipts;
+mod group_upgrades;
 mod group_world;
 mod groups;
 #[cfg(feature = "history")]

@@ -27,6 +27,7 @@ mod group_move;
 mod group_receipts;
 mod group_relay;
 mod group_sends;
+mod group_upgrade;
 #[cfg(feature = "history")]
 mod history;
 #[cfg(not(feature = "history"))]
@@ -74,6 +75,7 @@ pub use content::Draft;
 pub use group::Group;
 pub use group_devices::{GroupPerson, HeldChange};
 pub(crate) use group_relay::NextCandidate;
+pub use group_upgrade::{GroupUpgrade, GroupUpgradeStep};
 #[cfg(feature = "history")]
 pub use history::{
     LendClient, empty_history_store, fetch_history_attachment, find_history_backup,
