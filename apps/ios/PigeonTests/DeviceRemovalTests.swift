@@ -117,6 +117,29 @@ extension SessionEngineTests {
     XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]), [])
   }
 
+  /// The lost iPad may have begun the upgrade, which this phone can start again.
+  func testAGroupThatIsBeingReplacedCanStillLeaveItsOwnerBehind() async throws {
+    let alice = try await makeFixture()
+    alice.manager.linksDevices = true
+    let bob = try await addPeer("Bob", to: alice)
+    linkThree(to: alice)
+    let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+    try await alice.manager.createGroup(name: "Birds", memberIDs: [bob.id], relayURL: relay)
+    alice.state.groups[0].members.append(device(1).hexEncoded)
+    alice.state.groups[0].owner = device(1).hexEncoded
+    let iPad = try XCTUnwrap(alice.manager.otherOwnDevices.first)
+
+    let steps: [(GroupUpgradeStep, Bool)] = [
+      (.ready, true), (.started, true), (.notAllowed, false),
+    ]
+    for (step, canLeave) in steps {
+      alice.state.groupUpgrades[alice.state.groups[0].groupId] = .fake(step)
+      alice.manager.absorbEngineEvents()
+      let stuck = alice.manager.groupsStuck(with: [iPad])
+      XCTAssertEqual(stuck.map(\.canLeaveOwnerBehind), [canLeave])
+    }
+  }
+
   /// A closed group has no invite links left, and one that holds people drops the device.
   func testOnlyOpenGroupsAreNamedForTheirInviteLinks() async throws {
     let alice = try await makeFixture()
