@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use pigeon_core::{AccountName, ContactCard, DeviceList, ListedDevice, SigningKeypair};
 use pigeon_ffi::sdk::{
-    DirectoryAccount, MemberRef, MessagingClient, MessagingConfig, MessagingError, Person,
-    PinnedDirectory, directory_key_id,
+    DirectoryAccount, LinkStep, MemberRef, MessagingClient, MessagingConfig, MessagingError,
+    Person, PinnedDirectory, directory_key_id,
 };
 use tempfile::TempDir;
 
@@ -340,4 +340,33 @@ fn a_change_of_a_group_this_client_is_not_in_cannot_be_refused() {
         ada.refuse_group_change("ab".repeat(32), signer),
         Err(MessagingError::Unknown { .. })
     ));
+}
+
+#[test]
+fn a_new_device_offers_a_link_until_it_is_cancelled_or_has_an_account() {
+    let home = tempfile::tempdir().unwrap();
+    let tablet = create(&home, "Tablet");
+    assert!(tablet.offer_link().is_err());
+    tablet.read_linked_devices().unwrap();
+    let offer = tablet.offer_link().unwrap();
+    let pending = tablet.pending_link().unwrap().unwrap();
+    assert_eq!(pending.step, LinkStep::Connecting);
+    assert_eq!(pending.device, None);
+    assert_eq!(pending.expires_at_ms, offer.expires_at_ms);
+
+    let phone = create(&home, "Phone");
+    phone.read_linked_devices().unwrap();
+    phone.scan_link(offer.text).unwrap();
+    let scanned = phone.pending_link().unwrap().unwrap();
+    assert_eq!(scanned.device, Some(tablet.member_id()));
+    assert_eq!(scanned.name, "Tablet");
+    assert!(phone.confirm_link(tablet.member_id()).is_err());
+    let named = phone.confirm_link("tablet".into());
+    assert!(matches!(named, Err(MessagingError::Invalid { .. })));
+    assert_eq!(phone.linked_devices().unwrap(), []);
+
+    tablet.cancel_link().unwrap();
+    assert_eq!(tablet.pending_link().unwrap(), None);
+    tablet.set_account("alice".into()).unwrap();
+    assert!(tablet.offer_link().is_err());
 }

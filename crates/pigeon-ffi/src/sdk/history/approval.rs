@@ -4,8 +4,8 @@
 //! Old messages for a new device, once the user approves it on an older one.
 
 use pigeon_client::client;
-use pigeon_core::MemberId;
 
+use crate::sdk::linking::{hex_id, member};
 use crate::sdk::{HistoryTransfer, MessagingClient, MessagingError};
 
 /// A newer device of this user's that asked for old messages.
@@ -102,19 +102,6 @@ impl MessagingClient {
             Ok(transfers.map(Into::into).collect())
         })
     }
-}
-
-fn member(id: &str) -> Result<MemberId, MessagingError> {
-    hex::decode(id)
-        .ok()
-        .and_then(|bytes| MemberId::from_bytes(&bytes).ok())
-        .ok_or_else(|| MessagingError::Invalid {
-            message: "a device is named by its member id, 96 hex digits".into(),
-        })
-}
-
-fn hex_id(id: &MemberId) -> String {
-    hex::encode(id.as_bytes())
 }
 
 impl From<client::DeviceApproval> for DeviceApproval {

@@ -84,6 +84,9 @@ one. Whoever controls your server can add a device that reads new messages, so s
 named the account itself. Until a device has, its messages come from a contact of its
 own.
 
+If your app has no accounts, users [link their devices](linked-devices.md) themselves, and
+the same rule holds: a new device is unverified, so the person is too.
+
 ### Groups of people
 
 `create_group` makes a group of people, not of devices, when everyone's app pins the

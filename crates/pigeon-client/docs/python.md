@@ -74,7 +74,8 @@ the message, Ada's records an `EventBody.DELIVERED` event.
 
 If your service has user accounts, add contacts from your own key directory
 with `add_vouched_contact` instead. See [trust levels](trust.md). If a user can have
-several devices, see [Give each account several devices](directory.md).
+several devices, see [Give each account several devices](directory.md), or [Link devices without
+accounts](linked-devices.md).
 
 To send a message once even if the program crashes, pass your own `id`:
 `send_text(member_id, text, id=...)`. See

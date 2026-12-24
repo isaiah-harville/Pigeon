@@ -178,7 +178,8 @@ records a `.delivered` event.
 
 If your app has user accounts, add contacts from your own key directory
 instead. See [trust levels](trust.md). If a user can have several devices, see [Give
-each account several devices](directory.md).
+each account several devices](directory.md), or [Link devices without
+accounts](linked-devices.md).
 
 To send a message once even if the app crashes, pass your own `id`:
 `sendText(memberId:text:id:)`. See

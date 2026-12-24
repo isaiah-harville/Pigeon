@@ -17,3 +17,18 @@ nonisolated extension FakeEngine {
   func removePerson(personId _: String) throws { throw noDirectory }
   func setAccount(account _: String) throws { throw noDirectory }
 }
+
+/// The app has no screens for linking, so it never turns it on.
+nonisolated extension FakeEngine {
+  private var noLinking: MessagingError { refused("the app links no devices") }
+
+  func cancelLink() throws { throw noLinking }
+  func confirmLink(device _: String) throws { throw noLinking }
+  func enterLinkCode(code _: String) throws { throw noLinking }
+  func linkedDevices() throws -> [LinkedDevice] { throw noLinking }
+  func offerLink() throws -> LinkOffer { throw noLinking }
+  func pendingLink() throws -> PendingLink? { throw noLinking }
+  func readLinkedDevices() throws { throw noLinking }
+  func scanLink(scanned _: String) throws { throw noLinking }
+  func unlinkDevice(device _: String, keep _: [String]) throws -> Unlinked { throw noLinking }
+}

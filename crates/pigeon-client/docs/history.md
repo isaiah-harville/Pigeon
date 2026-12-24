@@ -148,7 +148,8 @@ also gets the new key.
 
 A user who signs in on a new device can get their old messages from a device they
 already have. No file changes hands. Both devices need history turned on, and an account
-with [a signed device list](directory.md).
+with [a signed device list](directory.md), or [linked devices](linked-devices.md). Linked
+devices need no list, so skip each step below that applies one.
 
 1. **On the new device**, call `askForOldMessages` with the device's name and model, after
    you applied the account's list. Say "Open the app on another device to get old
@@ -195,6 +196,7 @@ In Python:
   prompt again in your settings. It also stops a transfer that has begun, but the
   few parts that a relay already has still arrive.
 - **Not mine** calls `rejectDevice`, as for [any device](directory.md#show-people-their-devices).
+  For a linked device, call `unlinkDevice` instead.
 - Doing nothing sends nothing.
 
 Show the prompt when the event arrives, and look at `pendingApprovals` when your app
