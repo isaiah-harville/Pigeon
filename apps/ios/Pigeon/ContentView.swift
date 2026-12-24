@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
   @Environment(SessionManager.self) private var session
   @Environment(\.openURL) private var openURL
+  @AppStorage(DeviceSetup.key) private var deviceSetup = DeviceSetup.done
   @AppStorage("pigeon.appearance") private var appearanceValue = AppAppearance.system.rawValue
 
   @Binding var pendingContactCode: String?
@@ -41,6 +42,10 @@ struct ContentView: View {
       .onChange(of: pendingContactCode) { presentContactImportIfReady() }
       .onChange(of: session.isUnlocked) { presentContactImportIfReady() }
       .onChange(of: session.myName) { presentContactImportIfReady() }
+      .onChange(of: linksFirst) {
+        presentContactImportIfReady()
+        presentGroupInviteIfReady()
+      }
       .onChange(of: pendingGroupInviteCode) { presentGroupInviteIfReady() }
       .onChange(of: session.isUnlocked) { presentGroupInviteIfReady() }
       .onChange(of: session.myName) { presentGroupInviteIfReady() }
@@ -62,6 +67,8 @@ struct ContentView: View {
       UnlockView()
     } else if session.myName.isEmpty {
       OnboardingNameView()
+    } else if linksFirst {
+      LinkSetupView(session: session) { deviceSetup = .done }
     } else if let history = session.cloudHistory, history.asksForOldMessages {
       OldMessagesView(history: history)
     } else {
@@ -106,8 +113,14 @@ struct ContentView: View {
     AppAppearance(rawValue: appearanceValue) ?? .system
   }
 
+  /// A link to a contact or a group waits, because a phone that has some can't
+  /// always join another.
+  private var linksFirst: Bool { deviceSetup == .link && session.linksDevices }
+
+  private var isReady: Bool { session.isUnlocked && !session.myName.isEmpty && !linksFirst }
+
   private func presentContactImportIfReady() {
-    guard pendingContactCode != nil, session.isUnlocked, !session.myName.isEmpty else { return }
+    guard pendingContactCode != nil, isReady else { return }
     showContactImport = true
   }
 
@@ -116,7 +129,7 @@ struct ContentView: View {
   }
 
   private func presentGroupInviteIfReady() {
-    guard pendingGroupInviteCode != nil, session.isUnlocked, !session.myName.isEmpty else { return }
+    guard pendingGroupInviteCode != nil, isReady else { return }
     showGroupInvite = true
   }
 

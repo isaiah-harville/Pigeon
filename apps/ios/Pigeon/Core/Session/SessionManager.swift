@@ -29,6 +29,7 @@ final class SessionManager {
   var ownDevices: [OwnDevice] = []
   /// Whether this app offers to link devices.
   @ObservationIgnored var linksDevices = DeviceLinking.isOn
+  @ObservationIgnored weak var linkFlow: LinkFlow?
   var conversationSettings = ConversationSettingsBook()
   var myName: String = ""
   var log: [String] = []

@@ -41,20 +41,53 @@ nonisolated extension FakeEngine {
   func setAccount(account _: String) throws { throw noDirectory }
 }
 
-/// The app has no screens for linking, so it never turns it on.
+/// Tests say what the client answers at each step of a link.
 nonisolated extension FakeEngine {
   private var noLinking: MessagingError { refused("the app links no devices") }
 
-  func cancelLink() throws { throw noLinking }
-  func confirmLink(device _: String) throws { throw noLinking }
-  func enterLinkCode(code _: String) throws { throw noLinking }
+  private func link(_ call: String, then pending: PendingLink?) throws {
+    try edit { state in
+      guard state.readsLinkedDevices else { throw noLinking }
+      state.linkCalls.append(call)
+      state.pendingLink = pending
+    }
+  }
+
+  private func waiting() -> PendingLink {
+    PendingLink(device: nil, name: "", step: .connecting, expiresAtMs: .max / 2)
+  }
+
+  func cancelLink() throws { try link("cancel", then: nil) }
+  func confirmLink(device: String) throws {
+    try link("confirm \(device)", then: nil)
+    try edit { state in
+      state.linkedDevices.append(
+        LinkedDevice(device: device, name: "iPad", linkedBy: nil, isThisDevice: false))
+    }
+  }
+  func enterLinkCode(code: String) throws {
+    guard code == "123" else { throw refused("that is not the code") }
+    try edit { $0.linkCalls.append("code") }
+  }
   func linkedDevices() throws -> [LinkedDevice] { read { $0.linkedDevices } }
-  func offerLink() throws -> LinkOffer { throw noLinking }
-  func offerLinkAsExisting() throws -> LinkOffer { throw noLinking }
-  func pendingLink() throws -> PendingLink? { throw noLinking }
-  func readLinkedDevices() throws { throw noLinking }
-  func scanLink(scanned _: String) throws { throw noLinking }
-  func scanLinkAsNew(scanned _: String) throws { throw noLinking }
+  func offerLink() throws -> LinkOffer {
+    try link("offer", then: waiting())
+    return LinkOffer(text: "new", expiresAtMs: 0)
+  }
+  func offerLinkAsExisting() throws -> LinkOffer {
+    try link("offer as existing", then: waiting())
+    return LinkOffer(text: "existing", expiresAtMs: 0)
+  }
+  func pendingLink() throws -> PendingLink? { read { $0.pendingLink } }
+  func readLinkedDevices() throws { try edit { $0.readsLinkedDevices = true } }
+  func scanLink(scanned: String) throws {
+    guard scanned == "new" else { throw refused("that is not the code a new device shows") }
+    try link("scan", then: waiting())
+  }
+  func scanLinkAsNew(scanned: String) throws {
+    guard scanned == "existing" else { throw refused("that is not the code of your device") }
+    try link("scan as new", then: waiting())
+  }
   func unlinkDevice(device: String, keep: [String]) throws -> Unlinked {
     try edit { state in
       guard state.linkedDevices.contains(where: { $0.device == device }) else { throw noLinking }
