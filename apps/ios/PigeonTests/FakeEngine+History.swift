@@ -7,6 +7,12 @@ nonisolated extension FakeEngine {
 
   func approveHistory(device _: String, code _: String) throws { throw historyIsOff }
   func askForOldMessages(name _: String, model _: String) throws { throw historyIsOff }
+  func changeHistoryNotes(put _: [HistoryNote], deleted _: [HistoryNoteRef]) throws {
+    throw historyIsOff
+  }
+  func historyNotes() throws -> [HistoryNote] { throw historyIsOff }
+  func importHistory(import _: HistoryImport) throws { throw historyIsOff }
+  func setEphemeralHistoryChats(chats _: [HistoryConversation]) throws { throw historyIsOff }
   func clearHistory(conversation _: HistoryConversation) throws { throw historyIsOff }
   func confirmRecoveryKey(typed _: String) throws { throw historyIsOff }
   func createRecoveryKey() throws -> String { throw historyIsOff }

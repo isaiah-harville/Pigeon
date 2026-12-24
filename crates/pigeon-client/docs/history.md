@@ -71,6 +71,40 @@ With history on, the client itself refuses an edit or a delete that the
 Declining or blocking someone leaves their messages in history. Call `clear` if
 your app removes the chat.
 
+## File your own notes
+
+History keeps what people sent. Your app also shows things that only this device knows:
+whether a message was delivered, a message that waits for its upload, a line such as
+"You accepted the request". File each as a `HistoryNote`: bytes under a chat and an id of
+your choice.
+
+- `change_notes(put, deleted)` writes and deletes notes, all or nothing.
+- `notes()` returns every note.
+
+The client seals notes in the same database, never reads them, and never shares them with
+the store or another device. `clear` deletes a chat's notes and `delete_all` deletes every
+note. After `delete_for_me`, delete the message's note yourself.
+
+A note is written to disk even in an ephemeral chat. Don't file one there.
+
+## Take over your app's own history
+
+An app that kept its own messages can hand them over once:
+
+1. Call `use_history`, then `import_messages` with every message, the messages the user
+   deleted, the chats that are ephemeral, and your notes. It is one transaction: after a
+   crash or an error, history holds all of it or none.
+2. Read the messages back and compare them with your copy. A message too large for history
+   is left out, so keep it in a note.
+3. Only then delete your copy.
+
+If the app stopped before step 3, call `Vault::erase_history` before you open the client
+and start again. It deletes the message history in the vault directory and nothing else.
+
+`set_ephemeral` on `History` replaces the list of chats that are ephemeral. The client
+follows `Client::set_ephemeral` and what contacts send. Call it when your app ends an
+ephemeral chat in another way, and after `import_state`, before you read events.
+
 ## Keep photos and files
 
 A relay deletes attachments after 30 days. After you fetch or send one, hand its
@@ -346,6 +380,8 @@ open the client:
 | Show names and people | `historyGroupName`, `historyContacts` |
 | Find where the user stopped reading | `historyReadUpToMs` |
 | Delete | `deleteHistoryMessage`, `clearHistory`, `deleteAllHistory` |
+| File your own notes | `historyNotes`, `changeHistoryNotes` |
+| Take over your app's own history | `importHistory`, `eraseMessageHistory`, `setEphemeralHistoryChats` |
 | Keep files | `keepHistoryAttachment`, `fetchHistoryAttachment` |
 | Exchange entries with the store | `syncHistory` |
 | Get old messages from an older device | `askForOldMessages`, `historyCodes` |

@@ -5,6 +5,7 @@
 //! other devices share.
 
 mod approval;
+mod import;
 mod recovery;
 mod store;
 mod types;
@@ -19,6 +20,9 @@ use pigeon_client::history::{self, Conversation, History, MessageRef};
 use tokio::sync::watch;
 
 pub use approval::{ApprovalStatus, DeviceApproval, HistoryCode};
+pub use import::{
+    HistoryImport, HistoryNote, HistoryNoteRef, ImportedMessage, erase_message_history,
+};
 pub use recovery::{HistoryBackup, RecoveryPhase, RecoveryStatus};
 use store::{ForeignKeys, ForeignStore};
 pub use store::{

@@ -251,8 +251,8 @@ impl Client {
             return Ok(false);
         };
         Ok(match self.observe_sent("", body)? {
-            Some(Observed::Message { conversation, .. }) => !history.is_ephemeral(&conversation)?,
-            observed => observed.is_some(),
+            Some(observed) => history.notes_send_of(&observed)?,
+            None => false,
         })
     }
 

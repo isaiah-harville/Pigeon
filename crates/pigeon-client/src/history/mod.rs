@@ -25,6 +25,8 @@ mod fact;
 #[cfg(feature = "history")]
 pub(crate) mod handover;
 #[cfg(feature = "history")]
+mod import;
+#[cfg(feature = "history")]
 mod intake;
 #[cfg(feature = "history")]
 mod join;
@@ -38,6 +40,8 @@ mod ledger;
 mod media;
 #[cfg(feature = "history")]
 mod merge;
+#[cfg(feature = "history")]
+mod notes;
 #[cfg(feature = "history")]
 mod people;
 #[cfg(feature = "history")]
@@ -73,11 +77,15 @@ pub(crate) use fact::{ContactFact, Content, person_bytes};
 #[cfg(feature = "history")]
 pub use fact::{Conversation, MessageRef, Reply};
 #[cfg(feature = "history")]
+pub use import::{HistoryImport, ImportedMessage};
+#[cfg(feature = "history")]
 pub use key::{HistoryKey, HistoryKeyId};
 #[cfg(feature = "history")]
 pub use ledger::History;
 #[cfg(feature = "history")]
 pub(crate) use ledger::UnfinishedSend;
+#[cfg(feature = "history")]
+pub use notes::HistoryNote;
 #[cfg(feature = "history")]
 pub(crate) use recovery::KeyRing;
 #[cfg(feature = "history")]

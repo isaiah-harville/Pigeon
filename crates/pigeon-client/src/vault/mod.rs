@@ -208,26 +208,20 @@ impl Vault {
         let _lock = acquire_lock(dir)?;
         remove_if_there(&dir.join(HEADER_FILE))?;
         sync_dir(dir)?;
-        let named = |matches: fn(&str) -> bool| -> std::io::Result<Vec<PathBuf>> {
-            let mut paths = Vec::new();
-            for entry in fs::read_dir(dir)? {
-                let entry = entry?;
-                if matches(&entry.file_name().to_string_lossy()) {
-                    paths.push(entry.path());
-                }
-            }
-            Ok(paths)
-        };
-        for matches in [
-            (|name| name.starts_with(HISTORY_DATABASE)) as fn(&str) -> bool,
-            |name| name.ends_with(SEALED_SUFFIX) || name.ends_with(TEMPORARY_SUFFIX),
-        ] {
-            for path in named(matches)? {
-                remove_if_there(&path)?;
-            }
-            sync_dir(dir)?;
+        remove_named(dir, is_history)?;
+        remove_named(dir, |name| {
+            name.ends_with(SEALED_SUFFIX) || name.ends_with(TEMPORARY_SUFFIX)
+        })
+    }
+
+    /// Deletes the message history in `dir` and nothing else, for a host whose
+    /// first import into it did not finish.
+    pub fn erase_history(dir: &Path) -> Result<(), VaultError> {
+        if !dir.is_dir() {
+            return Ok(());
         }
-        Ok(())
+        let _lock = acquire_lock(dir)?;
+        remove_named(dir, is_history)
     }
 
     fn initialize(
@@ -460,3 +454,18 @@ pub(crate) const TEST_COST: KdfCost = KdfCost {
     t_cost: 1,
     p_cost: 1,
 };
+
+fn is_history(name: &str) -> bool {
+    name.starts_with(HISTORY_DATABASE)
+}
+
+fn remove_named(dir: &Path, matches: impl Fn(&str) -> bool) -> Result<(), VaultError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if matches(&entry.file_name().to_string_lossy()) {
+            remove_if_there(&entry.path())?;
+        }
+    }
+    sync_dir(dir)?;
+    Ok(())
+}
