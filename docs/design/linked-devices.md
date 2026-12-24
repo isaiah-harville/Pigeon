@@ -422,24 +422,9 @@ person's devices in it go.
 ### The next unit: groups that know linked people
 
 In a version 4 group two gaps stay: a plain member's new device waits for an admin, and a
-lost owner's device cannot be taken out. A policy version for linked people would close both.
-It is not in this unit, because it changes the group wire format, its models, and what a
-relay registration holds.
-
-- **A new group** would hold each person as version 5 does, with their statement in place of a
-  directory's list. A commit that adds or removes a device carries the statement. Every
-  member checks its signatures and merges it with what the group holds. Commits have an
-  order, so a group would also settle two devices that remove each other.
-- **An old group cannot change in place.** The relay's permanent controller is the owner's
-  device and is fixed at registration. MLS also lets a group require an extension only when
-  every member's leaf says that it supports it, and Pigeon's leaves say so only when they join.
-- **So the way over is a new group.** The owner's app would found one with the same name and
-  people once every member's app reads the new version, tell the old group, and close it. If one
-  member's app is too old, the old group stays as it is. This follows MLS's reinitialization
-  ([RFC 9420 §11.2](https://www.rfc-editor.org/rfc/rfc9420.html#section-11.2)). The
-  user should agree to it first, because members verify a new group.
-
-Until then, `still_in_groups` names each group where a lost owner's device stays.
+lost owner's device cannot be taken out. Until the next unit is built, `still_in_groups` names
+each group where a lost owner's device stays.
+[Groups that know linked people](linked-people-in-groups.md) closes both.
 
 Other members see the new device as another member, with the name on its card. A host can
 file it under the person by its contact.
