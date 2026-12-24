@@ -28,8 +28,8 @@ extension SessionManager {
   func resend(_ message: ChatMessage, to contact: Contact) {
     guard let contact = contacts.first(where: { $0.id == contact.id }),
       let current = conversationStore.message(id: message.id, for: contact.id),
-      current.mine, let delivery = current.delivery, delivery != .delivered,
-      !current.deletedForEveryone, let attachments = try? current.attachments.forEngine(),
+      canResend(current, to: contact), !current.deletedForEveryone,
+      let attachments = try? current.attachments.forEngine(),
       engine != nil, !isIdentityMoveFrozen, isPersistenceHealthy
     else { return }
     note(.manualRetry)
@@ -39,16 +39,18 @@ extension SessionManager {
       current.kept == nil
       && conversationStore.isSaved(messageID: current.id, contactID: contact.id)
     if current.event == nil, !isUnsent {
-      command { engine in
-        try engine.resend(
-          memberId: contact.id.hexEncoded, messageId: current.id.uuidString,
-          sentAtMs: current.date.unixMilliseconds, text: current.text, attachments: attachments,
-          linkPreview: current.linkPreview?.forEngine, replyQuote: current.replySnippet)
-      }
+      command { try handAgain(current, attachments: attachments, to: contact, through: $0) }
     } else {
       transmit(current, to: contact)
     }
     persist()
+  }
+
+  /// Only a text can go out again without being recorded, so a notice from an
+  /// ephemeral time that has ended stays unsent.
+  func canResend(_ message: ChatMessage, to contact: Contact) -> Bool {
+    message.mine && message.delivery.map { $0 != .delivered } == true
+      && (message.event == nil || !staysOutOfHistory(message, with: contact))
   }
 
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {

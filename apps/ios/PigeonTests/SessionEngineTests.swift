@@ -215,7 +215,7 @@ final class SessionEngineTests: XCTestCase {
     XCTAssertTrue(fixture.manager.beginMessageRequest(to: contact.id))
     XCTAssertThrowsError(
       try fixture.manager.send(
-        "hi", attachments: [], includingLocation: false, replySnippet: nil, to: contact)
+        "hi", attachments: [], includingLocation: false, answering: nil, to: contact)
     ) { error in
       XCTAssertEqual(error as? AttachmentSendError, .requestPending)
     }

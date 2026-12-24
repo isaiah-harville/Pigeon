@@ -43,8 +43,8 @@ nonisolated extension HistoryRow {
 }
 
 extension SessionManager {
-  /// Nothing of an ephemeral chat is among them, because history holds none of
-  /// its messages.
+  /// Nothing sent here in an ephemeral chat is among them, because history
+  /// holds none of those messages.
   var filesForHistory: [FileForHistory] {
     let direct = conversationStore.persistedConversations.flatMap { contactID, messages in
       messages.flatMap { message in

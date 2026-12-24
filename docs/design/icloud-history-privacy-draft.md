@@ -14,9 +14,16 @@ page goes. Nothing in it applies to a released app yet.
 >
 > While it is on, Pigeon encrypts your messages, edits, reactions, contacts, group names,
 > photos, and files on your device and then stores them in your private iCloud database.
-> The key is in your iCloud Keychain, which Apple cannot read. Messages in ephemeral chats
-> are never copied to iCloud. Neither are your identity keys, so a copy of your history
-> cannot send messages as you.
+> The key is in your iCloud Keychain, which Apple cannot read. Your identity keys are never
+> copied to iCloud, so a copy of your history cannot send messages as you.
+>
+> While a chat is ephemeral, Pigeon does not copy the messages that either of you sends in
+> it. It does copy the names of your contacts, and that includes people you have an
+> ephemeral chat with. It also copies edits of, and reactions to, messages from before the
+> chat became ephemeral. Once ephemeral is off, new messages are copied again, and so is a
+> message from the other person that was sent before that and arrives later. Their message can
+> also repeat something from the ephemeral time, for example when they use an older version
+> of Pigeon and reply to it. Pigeon cannot tell, and copies that message.
 >
 > We cannot see your iCloud database or your key. Apple cannot read your history, but it
 > can see that you keep Pigeon history in iCloud, how many encrypted items there are, their

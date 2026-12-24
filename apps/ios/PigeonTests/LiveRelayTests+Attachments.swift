@@ -18,7 +18,7 @@ extension LiveRelayTests {
 
     let aliceOnBob = try XCTUnwrap(b.contacts.first { $0.id == a.myMemberID })
     try b.send(
-      "notes", attachments: [prepared], includingLocation: false, replySnippet: nil,
+      "notes", attachments: [prepared], includingLocation: false, answering: nil,
       to: aliceOnBob)
     try await eventually("Alice receives Bob's attachment") {
       self.received(a, from: b)?.attachments.count == 1

@@ -246,7 +246,12 @@ contact. The Pigeon app shows and sends all of these, so users of your app and
 of Pigeon can use them together.
 
 An ephemeral chat is a promise between the two apps, not something the other
-device enforces.
+device enforces. After it ends, pass no quote of a message from that time: both
+sides would keep it. A quote is only text, so the side that receives one can't
+tell where it came from. To send a message again that was written in that time,
+or whose file finished uploading later, use `resend`, without the
+quote. This device's history does not record it. For a contact with an account or linked
+devices, a copy also goes to the user's own other devices, and theirs does.
 
 ## Link previews
 

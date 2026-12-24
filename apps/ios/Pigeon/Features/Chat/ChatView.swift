@@ -34,6 +34,11 @@ struct ChatView: View {
         if let shared = session.takeSharedDraft(for: contact.id) { draft = shared }
       }
       .onDisappear { session.closeConversation(.direct(contact.id)) }
+      .onChange(of: session.isEphemeral(contact)) {
+        if let replyTarget, session.quote(of: replyTarget, to: contact) == nil {
+          self.replyTarget = nil
+        }
+      }
       .toolbar { chatToolbar }
       .modifier(ChatContactActions(
         contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock))
@@ -42,7 +47,10 @@ struct ChatView: View {
         isPresented: Binding(
           get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })
       ) {
-        if let messageToDelete { session.deleteForMe(messageToDelete, in: contact) }
+        if let messageToDelete {
+          if replyTarget?.id == messageToDelete.id { replyTarget = nil }
+          session.deleteForMe(messageToDelete, in: contact)
+        }
       }
       .deleteForEveryoneConfirmation(isPresented: Binding(
         get: { messageToDeleteForEveryone != nil },
@@ -142,14 +150,14 @@ struct ChatView: View {
   private func send(_ text: String, reply: ChatMessage?, preview: MessageLinkPreview?) -> Bool {
     guard !attachments.isEmpty else {
       session.send(
-        text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
+        text, answering: reply, linkPreview: preview, to: contact)
       return true
     }
     let includeLocation = attachments.includeLocation
     do {
       try session.send(
         text, attachments: attachments.take(), includingLocation: includeLocation,
-        replySnippet: reply?.replySnippetText, to: contact)
+        answering: reply, to: contact)
       return true
     } catch {
       attachments.error = error.localizedDescription
@@ -290,8 +298,8 @@ extension ChatView {
       if let status = message.delivery, showsStatus {
         MessageStatusLabel(
           status: status,
-          readAt: session.showsReadReceipts(.direct(contact.id)) ? message.readAt : nil
-        ) { retry(message) }
+          readAt: session.showsReadReceipts(.direct(contact.id)) ? message.readAt : nil,
+          onResend: session.canResend(message, to: contact) ? { retry(message) } : nil)
       }
     }
     .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
@@ -348,8 +356,8 @@ extension ChatView {
       MessageContextMenu(
         message: message,
         onReact: { session.toggleReaction($0, for: message, in: contact) },
-        onReply: { reply(to: message) },
-        onRetry: message.mine && message.pending
+        onReply: session.quote(of: message, to: contact) == nil ? nil : { reply(to: message) },
+        onRetry: message.pending && session.canResend(message, to: contact)
           ? { retry(message) } : nil,
         onEdit: session.canEdit(message, in: contact) ? { beginEdit(message) } : nil,
         onDeleteForEveryone: session.canDeleteForEveryone(message, in: contact)

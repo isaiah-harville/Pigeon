@@ -43,11 +43,27 @@ extension SessionManager {
       _ = try engine.recommendRelays(
         memberId: member, relayUrls: message.relayRecommendationURLs, id: id)
     case .contactAccepted: return
+    case nil where staysOutOfHistory(message, with: contact):
+      let attachments = try message.attachments.forEngine()
+      try handAgain(message, attachments: attachments, to: contact, through: engine)
     case nil:
       _ = try engine.sendMessage(
         memberId: member, text: message.text, attachments: try message.attachments.forEngine(),
         linkPreview: message.linkPreview?.forEngine, replyQuote: message.replySnippet, id: id)
     }
+  }
+
+  /// History does not record what is sent this way. The other side's may, so a
+  /// message from an ephemeral time that has ended goes without its quote.
+  func handAgain(
+    _ message: ChatMessage, attachments: [Attachment], to contact: Contact,
+    through engine: any MessagingClientProtocol
+  ) throws {
+    try engine.resend(
+      memberId: contact.id.hexEncoded, messageId: message.id.uuidString,
+      sentAtMs: message.date.unixMilliseconds, text: message.text, attachments: attachments,
+      linkPreview: message.linkPreview?.forEngine,
+      replyQuote: staysOutOfHistory(message, with: contact) ? nil : message.replySnippet)
   }
 }
 

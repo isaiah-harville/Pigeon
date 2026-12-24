@@ -1045,10 +1045,18 @@ terminal client keeps its own history.
   open vault. The database's other columns are keyed tags.
 - A host can file notes beside the messages. They are sealed in the same database and never
   leave the device. The app's hold delivery marks, and the whole of a message that history
-  does not hold. The app writes nothing of what is said in an ephemeral chat. An edit made
-  after the chat stopped being ephemeral is sealed like any other text there. If it changes
-  a message from before, it stays on this device and never goes to a store, and the app does
-  not show it again after a relaunch.
+  does not hold. The app writes no message that is sent in an ephemeral chat. An edit of,
+  or a reaction to, an earlier message is recorded with that message. When someone edits an
+  ephemeral message after the chat stopped being ephemeral, the new text is sealed on this
+  device and never goes to a store, and the app does not show it again after a relaunch.
+- A chat's ephemeral time can end. After that, the app does not quote a message from it in
+  a reply, sends a late message from it without its quote and does not record it, and
+  does not send an unsent relay recommendation from it again. **It can't do
+  the same for what arrives.** A 1:1 quote is only text, and a message does not say that it
+  was written in an ephemeral chat. So a reply that quotes such a message, from an older app or from a phone
+  that got the message late, or a message written before the end that arrives after it, is recorded like any
+  other. The app does not guess. A group cannot be ephemeral, and a group reply names the
+  message it answers and repeats none of it.
 - A host can also put entries in a store that the user's other devices read, under
   a history key that those devices share. The history key opens entries and does
   nothing else. No other key is ever shared, except what a device needs to seal to
@@ -1069,8 +1077,9 @@ terminal client keeps its own history.
   the copy is written down before it starts, and goes on at the next launch if it was cut
   short.
 - While iCloud history is on, the app also copies the photos and files it holds into the
-  history, where they are sealed like everything else. History holds none of what was said
-  in an ephemeral chat, so none of its files either. A phone that is nearly full copies no
+  history, where they are sealed like everything else. It copies only the files of messages
+  that history holds, so none that were sent while a chat was ephemeral, apart from what
+  arrives late. The names of contacts are copied, also of those with an ephemeral chat. A phone that is nearly full copies no
   files, so that it can still save messages.
 - An imported edit or deletion counts only from the original's authenticated
   sender. An import never changes the text of a message that the device received
