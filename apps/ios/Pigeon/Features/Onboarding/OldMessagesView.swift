@@ -66,7 +66,7 @@ struct OldMessagesView: View {
     let iCloud =
       "If you kept your history in iCloud on another device, Pigeon can bring it here. "
       + "It then keeps this iPhone's history in iCloud too, encrypted so that neither Apple "
-      + "nor we can read it."
+      + "nor we can read it. \(CloudHistory.sharedAccount)"
     let device = "Your other device can send its messages here. It asks you first."
     let ways = [history == nil ? nil : iCloud, session.canAskForOldMessages ? device : nil]
     return ways.compactMap(\.self).joined(separator: "\n\n")

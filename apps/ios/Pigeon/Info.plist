@@ -20,6 +20,8 @@
 		<string>_pigeon-move._tcp</string>
 		<string>_pigeon-move._udp</string>
 	</array>
+	<key>PigeonHistoryContainer</key>
+	<string>iCloud.com.isaiah-harville.Pigeon.history</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

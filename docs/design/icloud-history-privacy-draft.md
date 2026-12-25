@@ -31,7 +31,8 @@ page goes. Nothing in it applies to a released app yet.
 > privacy policy covers iCloud.
 >
 > Anyone who can use a device that is signed in to your Apple Account with iCloud Keychain
-> may be able to read this history. The people you message are not told that you keep it.
+> may be able to read this history. If you share one Apple Account with someone, you share one
+> history. The people you message are not told that you keep it.
 >
 > You can make a recovery key, which opens your history if you lose all your devices. We
 > never receive it and cannot replace it. Whoever has it and can open your iCloud can
