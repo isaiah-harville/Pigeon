@@ -17,7 +17,8 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "PigeonClientSDKBindings",
-      path: sdk + "PigeonClientSDKBindings.xcframework"
+      url: "https://github.com/isaiah-harville/Pigeon/releases/download/v3.3.0/PigeonClientSDKBindings.xcframework.zip",
+      checksum: "40c416843a6f27d053fcbe3976f81ab9195c664256a3f8ae821f94deb703baea"
     ),
     .target(
       name: "PigeonClientSDK",
