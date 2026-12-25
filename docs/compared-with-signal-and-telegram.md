@@ -21,7 +21,7 @@ Pigeon is safer today.
 | Post-quantum signatures | ML-DSA-65 | No. Identity keys are Curve25519 | No |
 | Server source code | Open (AGPL-3.0) | Open (AGPL-3.0) | Closed |
 | Hides the sender from the server | 1:1 chats, after first contact (sealed sender) | Yes (sealed sender) | No |
-| Several devices on one account | No. You move the identity | Yes. Linked devices | Yes. Cloud sync |
+| Several devices on one account | Yes. Linked devices | Yes. Linked devices | Yes. Cloud sync |
 | Independent audit | Not yet | Yes | Not of the server |
 
 ## Where Pigeon makes a different choice
@@ -146,8 +146,12 @@ cloud chats.
   stays in its first MLS epoch and doesn't heal until the chat is replaced.
   Pigeon groups heal as members commit.
 - **Several devices.** Signal links a phone to desktops and tablets. Telegram
-  syncs every cloud chat to every device. A Pigeon identity lives on one
-  device, and you move it to a new phone with a one-time transfer.
+  syncs every cloud chat to every device. Pigeon links iPhones, iPads, and
+  Macs. Each has a key of its own, so your contacts see when you add one and
+  verify the new one. A contact whose Pigeon is older sees it as another
+  person. Your new device joins groups by itself if everyone in them had a
+  current Pigeon when the group was made or upgraded. In older groups an admin
+  may have to add it.
 - **Platforms.** Pigeon has an iPhone app, which also runs on Apple Silicon
   Macs, and a terminal client for macOS, Linux, and Windows. Signal and
   Telegram run on Android, desktop, and the web.
@@ -160,6 +164,6 @@ cloud chats.
 Pigeon fits when you need to message without a phone number, without trusting
 a single company, without the internet, or with protection against a future
 quantum computer for both secrecy and authentication. If you need audited
-security today, several devices, calls, or the people you already talk to,
-Signal is the better choice. If you need end-to-end encryption, Telegram's
-default chats don't provide it.
+security today, calls, or the people you already talk to, Signal is the better
+choice. If you need end-to-end encryption, Telegram's default chats don't
+provide it.

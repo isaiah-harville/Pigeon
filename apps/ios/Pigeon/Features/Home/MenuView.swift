@@ -14,6 +14,7 @@ struct MenuView: View {
         .navigationTitle("Menu")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { doneToolbar }
+        .opensOwnDevices()
     }
   }
 
@@ -34,9 +35,7 @@ struct MenuView: View {
   private var historySection: some View {
     if session.cloudHistory != nil || session.linksDevices {
       Section {
-        NavigationLink {
-          DevicesAndHistoryView()
-        } label: {
+        NavigationLink(value: DevicesAndHistoryPage()) {
           Label("Devices and history", systemImage: "clock.arrow.circlepath")
         }
       }

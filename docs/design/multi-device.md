@@ -13,7 +13,7 @@ devices. So do edits, deletes, reactions, and read receipts. A group made while 
 app uses one directory holds every device of each person (D6, D7).
 [Give each account several devices](../pigeon-client/directory.md) is the guide. Users of an app
 without accounts can [link their devices](../pigeon-client/linked-devices.md) themselves
-(D11). The Pigeon app does not use any of this yet.
+(D11), as the Pigeon app does.
 
 ## Words
 

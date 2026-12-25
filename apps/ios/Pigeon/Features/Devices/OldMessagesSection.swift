@@ -88,10 +88,11 @@ struct OldMessagesRequest: Hashable {
 }
 
 extension View {
-  /// Belongs on a page below all that open one of these. The row that opened one of these
+  /// Belongs on the first page of a stack. The row that opened one of these
   /// pages can go away while the page still has something to say.
   func opensOwnDevices() -> some View {
-    navigationDestination(for: OwnDevice.self) { OwnDeviceView(device: $0) }
+    navigationDestination(for: DevicesAndHistoryPage.self) { _ in DevicesAndHistoryView() }
+      .navigationDestination(for: OwnDevice.self) { OwnDeviceView(device: $0) }
       .navigationDestination(for: OldMessagesRequest.self) { request in
         SendOldMessagesView(device: request.device)
       }

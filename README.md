@@ -17,7 +17,8 @@ link previews, blocking, and relays.
   It sends photos, videos, and files, edits and deletes for everyone, read
   receipts, typing indicators, reactions, and link previews built by the
   sender. Chats can be muted, pinned, archived, and searched on the phone, and
-  blocking someone also covers the groups you share.
+  blocking someone also covers the groups you share. You can link several iPhones,
+  iPads, and Macs, and a new one can ask for your old messages.
 - **Terminal client** (`crates/pigeon-cli/`): direct messages and files over relays
   from macOS, Linux, or Windows, interoperable with the app, with edits,
   deletes for everyone, and read receipts. See the
