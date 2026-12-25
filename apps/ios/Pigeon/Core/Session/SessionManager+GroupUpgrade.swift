@@ -37,6 +37,7 @@ extension SessionManager {
   /// Names one of someone's devices in a sentence.
   func shownDevice(_ member: Data) -> String {
     let device = deviceName(of: member)
+    if member == myID { return "this device" }
     if isMine(member) { return "your \(device ?? "other device")" }
     return "\(groupMemberName(member))’s \(device ?? "other device")"
   }

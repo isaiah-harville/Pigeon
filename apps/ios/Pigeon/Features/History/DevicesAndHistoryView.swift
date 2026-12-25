@@ -1,6 +1,10 @@
 import PigeonClientSDK
 import SwiftUI
 
+/// Opens Menu > Devices and history. It is a value because SwiftUI puts a page
+/// that a value opens below one that a view opened.
+struct DevicesAndHistoryPage: Hashable {}
+
 /// Menu > Devices and history. A build without iCloud has only the devices.
 struct DevicesAndHistoryView: View {
   @Environment(SessionManager.self) private var session
@@ -16,7 +20,6 @@ struct DevicesAndHistoryView: View {
         }
       }
     }
-    .opensOwnDevices()
     .navigationTitle("Devices and history")
     .navigationBarTitleDisplayMode(.inline)
   }

@@ -76,6 +76,9 @@ extension SessionEngineTests {
         isAdmin: false, isConfirmed: false),
     ]
     alice.manager.absorbEngineEvents()
+    XCTAssertEqual(
+      alice.manager.groupStatusText(.memberAdded(actor: bob.id, subject: tablet.id)),
+      "Bob added their other device")
 
     let group = try XCTUnwrap(alice.manager.groups.first)
     XCTAssertEqual(alice.manager.peopleCount(in: group), 2)
@@ -112,5 +115,25 @@ extension SessionEngineTests {
     XCTAssertNil(other.inviteeWithOldApp(notIn: without))
     XCTAssertFalse(alice.manager.groupStatusText(tooOld).contains("single devices"))
     XCTAssertTrue(alice.manager.groupStatusText(other).contains("the group is full"))
+  }
+
+  func testANoticeTellsTheUsersOwnDevicesApart() async throws {
+    let alice = try await makeFixture()
+    let (me, tablet, bob) = (alice.manager.memberID, Self.id(1), Self.id(2))
+    alice.state.linkedDevices = [
+      LinkedDevice(device: me.hexEncoded, name: "Phone", linkedBy: nil, isThisDevice: true),
+      LinkedDevice(
+        device: tablet.hexEncoded, name: "Tablet", linkedBy: me.hexEncoded, isThisDevice: false),
+    ]
+    alice.manager.absorbEngineEvents()
+
+    func text(_ status: GroupStatusEvent) -> String { alice.manager.groupStatusText(status) }
+    XCTAssertEqual(text(.memberAdded(actor: me, subject: tablet)), "You added your other device")
+    XCTAssertEqual(text(.memberAdded(actor: tablet, subject: me)), "You added this device")
+    XCTAssertEqual(
+      text(.adminPromoted(actor: me, subject: tablet)), "You made your other device an admin")
+    XCTAssertTrue(text(.memberRemoved(actor: bob, subject: me)).hasSuffix(" removed you"))
+    XCTAssertEqual(alice.manager.shownDevice(me), "this device")
+    XCTAssertEqual(alice.manager.shownDevice(tablet), "your Tablet")
   }
 }

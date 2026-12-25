@@ -26,7 +26,7 @@ struct OnboardingNameView: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal)
 
-      TextField("Your name", text: $name)
+      TextField(deviceSetup == .link ? "Device name" : "Your name", text: $name)
         .textFieldStyle(.roundedBorder)
         .padding(.horizontal, 40)
         .textInputAutocapitalization(.words)

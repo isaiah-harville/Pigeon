@@ -5,14 +5,14 @@ extension SessionManager {
     switch status {
     case .created(let owner): return "\(groupMemberName(owner)) created the group"
     case .memberAdded(let actor, let subject):
-      return "\(groupMemberName(actor)) added \(groupMemberName(subject))"
+      return "\(groupMemberName(actor)) added \(subjectName(subject, of: actor))"
     case .memberRemoved(let actor, let subject):
-      return "\(groupMemberName(actor)) removed \(groupMemberName(subject))"
+      return "\(groupMemberName(actor)) removed \(subjectName(subject, of: actor))"
     case .memberLeft(_, let subject): return "\(groupMemberName(subject)) left the group"
     case .adminPromoted(let actor, let subject):
-      return "\(groupMemberName(actor)) made \(groupMemberName(subject)) an admin"
+      return "\(groupMemberName(actor)) made \(subjectName(subject, of: actor)) an admin"
     case .adminDemoted(let actor, let subject):
-      return "\(groupMemberName(actor)) removed \(groupMemberName(subject)) as admin"
+      return "\(groupMemberName(actor)) removed \(subjectName(subject, of: actor)) as admin"
     case .nameChanged(let actor, let name):
       return "\(groupMemberName(actor)) changed the group name to \(name)"
     case .meshChanged(let actor, let enabled):
@@ -36,5 +36,15 @@ extension SessionManager {
         ? "The group is full, so one of your devices is not in it"
         : "The group is full, so one of \(groupMemberName(device))’s devices is not in it"
     }
+  }
+
+  /// A group of devices lists each of a person's devices.
+  private func subjectName(_ subject: Data, of actor: Data) -> String {
+    guard isMine(subject) else {
+      let isSamePerson = currentChatID(subject) == currentChatID(actor)
+      return isSamePerson ? "their other device" : groupMemberName(subject)
+    }
+    guard isMine(actor) else { return "you" }
+    return subject == myID ? "this device" : "your other device"
   }
 }
