@@ -9,3 +9,5 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "Harville-Labs/xfmt"
