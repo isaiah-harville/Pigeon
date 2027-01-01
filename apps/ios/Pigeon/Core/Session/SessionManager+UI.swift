@@ -63,7 +63,7 @@ extension SessionManager {
     recheckIncompatibleRelays()
     reconnectRelays()
     drainMailboxSpool()
-    expireStaleDeliveries(now: Date())
+    expireStaleDeliveries(now: clock())
     try? await Task.sleep(for: .milliseconds(350))
     absorbEngineEvents()
   }

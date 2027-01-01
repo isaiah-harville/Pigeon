@@ -23,6 +23,10 @@ struct ReleasedState: Decodable {
   let safetyNumber: String
   private(set) var files: [String: Data]
 
+  /// When the newest of these was written. Later the app drops the message
+  /// request in them, as it should.
+  private static let written = Date(timeIntervalSince1970: 1_798_102_800)
+
   static let versions = ["2.4.0", "2.5", "2.6.2"]
 
   static func load(_ url: URL) throws -> ReleasedState {
@@ -67,6 +71,7 @@ struct ReleasedState: Decodable {
         try await EngineLauncher(session: session, store: store, identity: provider).open())
     }
     manager.useSeededScopedKeys(seed)
+    manager.clock = { Self.written }
     return manager
   }
 
