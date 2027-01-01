@@ -103,7 +103,7 @@ extension SessionManager {
     try refreshFromEngine()
     blockWhoeverTheEngineMissed()
     try finishGroupSends()
-    guard purgeExpiredIncomingRequests(now: Date()), persist() else {
+    guard purgeExpiredIncomingRequests(now: clock()), persist() else {
       throw SessionPersistenceError.unreadableStore
     }
     pruneMedia()
@@ -121,8 +121,8 @@ extension SessionManager {
     applyConnectivity()
     recheckIncompatibleRelays()
     preloadGroupSigningKeys()
-    expireStaleDeliveries(now: Date())
-    reconcileDeliveryStatuses(now: Date())
+    expireStaleDeliveries(now: clock())
+    reconcileDeliveryStatuses(now: clock())
     cloudHistory?.start(engine, in: self)
   }
 
@@ -138,6 +138,7 @@ extension SessionManager {
   /// What is shown stays under `history` until another engine opens, so a save
   /// that changes no message still lands and any other fails.
   func releaseEngine() {
+    sendingTime.giveBack()
     engineUpdates?.cancel()
     engineUpdates = nil
     connections = nil

@@ -345,6 +345,9 @@ pub struct Deposit {
     /// other deposits: a relay that saw both together would learn which
     /// mailboxes are one person's.
     pub to_own_device: bool,
+    /// It tells a device that it was just linked, so it does not wait as copies
+    /// for the user's own devices do: the user may close the app.
+    pub at_once: bool,
 }
 
 /// What applying one relay frame did.

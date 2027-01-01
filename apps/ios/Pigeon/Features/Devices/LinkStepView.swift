@@ -22,11 +22,18 @@ struct LinkStepView: View {
     case .showCode(let code): showCode(code)
     case .enterCode: enterCode
     case .confirm(let name): confirm(name)
+    case .finishing where flow.side == .existing:
+      LinkStepLayout(
+        problem: flow.problem, systemImage: "antenna.radiowaves.left.and.right",
+        title: "Finishing…",
+        text: "Keep Pigeon open here until this is done. The new device is being told."
+      ) { ProgressView() }
     case .finishing:
       LinkStepLayout(
         problem: flow.problem, systemImage: "checkmark.shield",
         title: "Confirm on your other device",
-        text: "It asks whether to link this one."
+        text: "It asks whether to link this one. If you confirmed already, keep Pigeon open on "
+          + "both devices for a minute."
       ) { ProgressView() }
     case .linked(let name): linked(name)
     case .ended:

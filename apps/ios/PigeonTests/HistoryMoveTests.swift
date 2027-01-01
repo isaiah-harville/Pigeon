@@ -100,9 +100,9 @@ final class HistoryMoveTests: XCTestCase {
   private func before() throws -> Phone {
     let session = try state.session()
     session.restoreLoadedState(try SessionPersistence().attach(try state.store(io: .live())))
-    session.expireStaleDeliveries(now: Date())
+    session.expireStaleDeliveries(now: session.clock())
     session.contacts.removeAll { $0.requestState == .outgoing }
-    session.reconcileDeliveryStatuses(now: Date())
+    session.reconcileDeliveryStatuses(now: session.clock())
     return Phone(session)
   }
 

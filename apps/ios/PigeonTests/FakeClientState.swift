@@ -31,6 +31,7 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   var groupUpgrades: [String: GroupUpgrade] = [:]
   var readsLinkedDevices = false
   var pendingLink: PendingLink?
+  var hasCopiesToSend = false
   var linkCalls: [String] = []
   var approvals: [DeviceApproval] = []
   var historyCodes: [HistoryCode] = []

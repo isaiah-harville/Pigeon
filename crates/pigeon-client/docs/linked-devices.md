@@ -62,7 +62,10 @@ too: they change the step at once.
 ```
 
 `isLinked` is for the new device. On the device the user has, keep `device` from
-`pendingLink`, and look for it in `linkedDevices` once `pendingLink` is empty.
+`pendingLink`, and look for it in `linkedDevices` once `pendingLink` is empty. After
+`confirmLink` the step there is `Finishing` until a relay has the notice for the new
+device. Ask the user to keep your app open until then. `cancelLink` no longer undoes the link
+then. It only ends this step, for a user who does not want to wait.
 
 Then, on the device the user has:
 

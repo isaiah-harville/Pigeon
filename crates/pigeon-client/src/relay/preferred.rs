@@ -76,6 +76,7 @@ mod tests {
                 delivery,
                 fallback,
                 to_own_device: false,
+                at_once: false,
             })
             .into()
     }

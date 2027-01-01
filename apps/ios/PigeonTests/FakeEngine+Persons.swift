@@ -58,6 +58,7 @@ nonisolated extension FakeEngine {
   }
 
   func cancelLink() throws { try link("cancel", then: nil) }
+  func hasCopiesToSend() throws -> Bool { read { $0.hasCopiesToSend } }
   func confirmLink(device: String) throws {
     try link("confirm \(device)", then: nil)
     try edit { state in

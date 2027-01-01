@@ -41,6 +41,7 @@ mod import_crashes;
 mod invites;
 #[cfg(feature = "history")]
 mod late_changes;
+mod link_notice;
 mod link_previews;
 mod linked_groups;
 #[cfg(feature = "history")]

@@ -11,8 +11,8 @@ use pigeon_core::PersonId;
 use pigeon_e2e::World;
 use pigeon_e2e::group::{self, is_text};
 use pigeon_e2e::linked::{
-    LINK_DEADLINE, found, heard, is_copy, link, link_by_scanning_the_old_one, linked, reading,
-    run_until,
+    LINK_DEADLINE, agree, found, heard, is_copy, link, link_by_scanning_the_old_one, linked,
+    reading, run_until, step,
 };
 use pigeon_e2e::scenario::{is_message, pair};
 
@@ -99,6 +99,28 @@ fn both_linked_devices_get_every_message_and_a_removed_one_gets_none() {
         assert_eq!(heard(&mut tablet, text), 0, "{text}");
     }
     assert!(tablet.client().offer_link().is_err());
+}
+
+/// The user locks the phone as soon as it says "Linked".
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_new_device_is_linked_though_the_phone_stops_right_after() {
+    let world = World::start();
+    let mut phone = reading(&world, "Alice");
+    phone.go_online();
+    let mut tablet = reading(&world, "Alice's tablet");
+    tablet.go_online();
+    agree(&mut phone, &mut tablet);
+    let tablet_id = tablet.client().member_id();
+    phone.client().confirm_link(&tablet_id).expect("confirm");
+    phone.kick();
+    run_until("end of the link", &mut [&mut phone], |peers| {
+        step(peers[0]).is_none()
+    });
+    phone.go_offline();
+    run_until("linked tablet", &mut [&mut tablet], |peers| {
+        linked(peers[0]).contains(&tablet_id)
+    });
 }
 
 #[test]

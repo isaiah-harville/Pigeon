@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::notice::Notices;
 use crate::client::device_code::Nonce;
 
 pub(super) type Secret = [u8; 32];
@@ -21,6 +22,8 @@ pub(crate) struct Linking {
     /// What devices linked here still have to be told, by member id.
     pub(super) owed: BTreeMap<String, Vec<Owed>>,
     pub(super) groups: BTreeMap<String, GroupLeaves>,
+    #[serde(default)]
+    pub(super) notices: Notices,
 }
 
 /// Someone the user knows, to tell a newly linked device of.

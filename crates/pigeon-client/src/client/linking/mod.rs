@@ -11,6 +11,7 @@ mod devices;
 mod groups;
 mod handshake;
 mod locked;
+mod notice;
 mod offer;
 mod other_way;
 mod state;
@@ -68,7 +69,9 @@ pub enum LinkStep {
     /// On the device the user had: ask whether to link the other one, for
     /// [`Client::confirm_link`].
     Confirm,
-    /// On the new device: the other one asks its user to confirm.
+    /// On the new device: the other one asks its user to confirm. On the device
+    /// the user had: the new one is linked, and no relay has the notice that tells
+    /// it so yet. The app has to stay open until then.
     Finishing,
 }
 
@@ -163,7 +166,7 @@ impl Client {
             return Ok(None);
         }
         let Some(attempt) = &self.directory.linking.attempt else {
-            return Ok(None);
+            return self.untold_link();
         };
         let (name, step) = match &attempt.side {
             Side::Waiting(_) => (String::new(), LinkStep::Connecting),
@@ -179,9 +182,14 @@ impl Client {
     }
 
     /// Ends the link that is under way, on either device, and tells the other
-    /// one. Does nothing when there is none.
+    /// one. A device that is linked already stays linked, and is still told so, but
+    /// [`Client::pending_link`] names it no longer. Does nothing when there is no
+    /// link.
     pub fn cancel_link(&mut self) -> Result<(), ClientError> {
         let Some(attempt) = &self.directory.linking.attempt else {
+            if self.directory.linking.notices.hide() {
+                self.save()?;
+            }
             return Ok(());
         };
         if self.is_linked_through(attempt)? {
@@ -249,6 +257,7 @@ impl Client {
 
     fn start_attempt(&mut self, side: Side) -> Result<i64, ClientError> {
         let expires_at_ms = now_ms() + LIFETIME_MS;
+        self.directory.linking.notices.hide();
         self.directory.linking.attempt = Some(Attempt {
             id: new_uuid(),
             expires_at_ms,
@@ -277,6 +286,7 @@ impl Client {
         };
         if let Some(other) = attempt.other() {
             if linked {
+                self.keep_notice(&attempt)?;
                 self.greet_linked_devices(other, &attempt.side)?;
             } else {
                 self.drop_link_chat(&member(other)?)?;

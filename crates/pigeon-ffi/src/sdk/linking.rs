@@ -46,7 +46,9 @@ pub enum LinkStep {
     /// On the device the user had: ask whether to link the other one, for
     /// `confirm_link`.
     Confirm,
-    /// On the new device: the other one asks its user to confirm.
+    /// On the new device: the other one asks its user to confirm. On the device
+    /// the user had: the new one is linked, and no relay has the notice that tells
+    /// it so yet. Ask the user to keep the app open until then.
     Finishing,
 }
 

@@ -119,6 +119,7 @@ mod tests {
             delivery: Default::default(),
             fallback: false,
             to_own_device: false,
+            at_once: false,
         }
     }
 
