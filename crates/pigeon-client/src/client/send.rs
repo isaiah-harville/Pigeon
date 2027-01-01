@@ -162,15 +162,6 @@ impl Client {
     /// device list gives.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
         let snapshot = self.snapshot()?;
-        let own_devices: HashSet<_> = match self.core.own_account()? {
-            Some(own) => self
-                .core
-                .person(&own.person_id())?
-                .map_or_else(HashSet::new, |person| {
-                    person.effective_devices().into_iter().collect()
-                }),
-            None => HashSet::new(),
-        };
         let mut persons = HashMap::new();
         let contacts: Vec<_> = snapshot
             .pairwise_contacts
@@ -181,15 +172,7 @@ impl Client {
                 card_relays: self.relays_of(state, &mut persons),
             })
             .collect();
-        let own_mailboxes: HashSet<_> = snapshot
-            .pairwise_contacts
-            .iter()
-            .filter(|state| {
-                MemberId::from_bytes(&state.member_id)
-                    .is_ok_and(|member| own_devices.contains(&member))
-            })
-            .map(|state| state.mailbox_address.clone())
-            .collect();
+        let own_mailboxes = self.own_mailboxes(&snapshot)?;
         let preferred: HashMap<_, _> = snapshot
             .pairwise_contacts
             .iter()
@@ -231,6 +214,7 @@ impl Client {
                 }
                 let has_preferred = preferred.is_some();
                 let to_own_device = own_mailboxes.contains(recipient.as_slice());
+                let at_once = self.tells_of_link(&item_id);
                 relays
                     .into_iter()
                     .enumerate()
@@ -243,8 +227,43 @@ impl Client {
                         frame: frame.clone(),
                         delivery: carried,
                         to_own_device,
+                        at_once,
                     })
             })
+            .collect())
+    }
+
+    /// Whether something for the user's other devices waits for a relay. The hub
+    /// holds copies back for a while, so a host keeps running until this is false
+    /// if the system lets it.
+    pub fn has_copies_to_send(&self) -> Result<bool, ClientError> {
+        let snapshot = self.snapshot()?;
+        let own = self.own_mailboxes(&snapshot)?;
+        let mut waiting = snapshot.pending_outbound.iter();
+        Ok(!own.is_empty()
+            && waiting.any(|item| {
+                item.kind() == proto::OutboundKind::Pairwise
+                    && own.contains(&item.destination)
+                    && !self.is_stored(&item.item_id)
+            }))
+    }
+
+    /// The mailboxes of this user's other devices.
+    fn own_mailboxes(
+        &self,
+        snapshot: &proto::ClientSnapshot,
+    ) -> Result<HashSet<Vec<u8>>, ClientError> {
+        let person = match self.core.own_account()? {
+            Some(own) => self.core.person(&own.person_id())?,
+            None => None,
+        };
+        let devices = person.map_or_else(Vec::new, |person| person.effective_devices());
+        let contacts = snapshot.pairwise_contacts.iter();
+        Ok(contacts
+            .filter(|state| {
+                MemberId::from_bytes(&state.member_id).is_ok_and(|member| devices.contains(&member))
+            })
+            .map(|state| state.mailbox_address.clone())
             .collect())
     }
 

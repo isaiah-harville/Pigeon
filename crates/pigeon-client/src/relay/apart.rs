@@ -62,7 +62,7 @@ impl Apart {
         let released = deposits
             .into_iter()
             .filter(|deposit| {
-                if !deposit.to_own_device {
+                if !deposit.to_own_device || deposit.at_once {
                     return true;
                 }
                 let known = self
@@ -109,6 +109,7 @@ mod tests {
             delivery: OutboundDelivery::Unspecified,
             fallback: false,
             to_own_device,
+            at_once: false,
         }
     }
 
@@ -129,6 +130,18 @@ mod tests {
         let (released, next) = apart.release(pending(), start + 5 * SECOND);
         assert_eq!(ids(&released), ["m", "m#own"]);
         assert_eq!(next, None);
+    }
+
+    #[test]
+    fn what_goes_at_once_does_not_wait_for_earlier_copies_or_hold_later_ones() {
+        let start = Instant::now();
+        let mut apart = Apart::after(|| 5 * SECOND);
+        let mut notice = deposit("linked", 2, true);
+        notice.at_once = true;
+        let pending = vec![notice, deposit("copy", 2, true)];
+        let (released, next) = apart.release(pending, start);
+        assert_eq!(ids(&released), ["linked"]);
+        assert_eq!(next, Some(start + 5 * SECOND));
     }
 
     #[test]

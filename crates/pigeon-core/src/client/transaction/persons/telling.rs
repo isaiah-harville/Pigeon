@@ -21,7 +21,8 @@ const CONTACT: i32 = proto::PairwiseRelationship::Contact as i32;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Tells each contact and own device what this one knows of its person's
-    /// devices, as fast as the queue empties. A device that was removed tells
+    /// devices, as fast as the queue empties. Own devices come first, because one
+    /// that was just linked waits to hear it. A device that was removed tells
     /// too: it is true, and some may not have heard.
     pub(in crate::client::transaction) fn stage_tell_links(
         &self,
@@ -35,7 +36,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.stage_meet_own_devices(&linked, candidate, output)?;
         let digest = linked.digest_with_cards();
         let mut signed = None;
-        for index in 0..candidate.pairwise_contacts.len() {
+        for index in self.own_devices_first(candidate)? {
             let contact = &candidate.pairwise_contacts[index];
             if contact.relationship != CONTACT
                 || contact.group_id.is_empty()
@@ -54,6 +55,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate.pairwise_contacts[index].told_own_list = digest.to_vec();
         }
         Ok(())
+    }
+
+    fn own_devices_first(&self, candidate: &proto::ClientCheckpoint) -> Result<Vec<usize>, Error> {
+        let own = self.own_devices(candidate)?;
+        let contacts = &candidate.pairwise_contacts;
+        let mut order: Vec<_> = (0..contacts.len()).collect();
+        order.sort_by_key(|index| {
+            !own.iter()
+                .any(|device| contacts[*index].member_id == device.as_bytes())
+        });
+        Ok(order)
     }
 
     /// Opens a chat with each own device another one linked, so that every

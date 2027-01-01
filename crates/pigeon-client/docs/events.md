@@ -145,7 +145,8 @@ Each is a `PersonEvent` inside `EventBody::Person`.
 decision about a contact. The client has already followed a decision, such as a
 block. `Read` clears the unread mark here. Copies reach the user's other devices up
 to 30 seconds late, so that a relay cannot easily tell that they belong to the
-message sent at the same time.
+message sent at the same time. When your app goes to the background, ask the system for
+time to run until `has_copies_to_send` is false.
 
 `Delivered` also arrives for messages that another of the user's devices sent. If you
 do not hold the `message_id` yet, keep the event until you do, or ignore it.

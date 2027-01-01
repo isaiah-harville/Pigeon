@@ -130,6 +130,67 @@ extension SessionEngineTests {
     XCTAssertEqual(later.step, .finishing)
   }
 
+  func testTheOldDeviceIsDoneOnlyOnceARelayHasTheNotice() async throws {
+    let alice = try await makeLinking()
+    let flow = LinkFlow(side: .existing, session: alice.manager)
+    flow.scan("new")
+    answer(.confirm, on: alice)
+    alice.state.linkedDevices = [
+      LinkedDevice(device: Self.iPad, name: "iPad", linkedBy: nil, isThisDevice: false)
+    ]
+    answer(.finishing, on: alice)
+    XCTAssertEqual(flow.step, .finishing)
+    alice.state.pendingLink = nil
+    alice.manager.absorbEngineEvents()
+    XCTAssertEqual(flow.step, .linked(name: "iPad"))
+  }
+
+  func testLeavingTheAppTakesTimeUntilTheOwnDevicesHaveTheirCopies() async throws {
+    let alice = try await makeLinking()
+    var running = 0
+    alice.manager.sendingTime = SendingTime { _ in
+      running += 1
+      return { running -= 1 }
+    }
+    alice.manager.setAppActive(true)
+    alice.manager.setAppActive(false)
+    XCTAssertEqual(running, 0, "nothing waits")
+
+    alice.state.hasCopiesToSend = true
+    alice.manager.absorbEngineEvents()
+    alice.manager.setAppActive(false)
+    XCTAssertEqual(running, 1)
+    alice.state.hasCopiesToSend = false
+    alice.manager.absorbEngineEvents()
+    XCTAssertEqual(running, 0)
+
+    alice.state.hasCopiesToSend = true
+    alice.manager.setAppActive(false)
+    alice.manager.setAppActive(true)
+    XCTAssertEqual(running, 0, "the app is open again")
+  }
+
+  func testSendingTimeEndsWhenTheSystemSaysSo() {
+    var expire: (@MainActor () -> Void)?
+    var ended = 0
+    let time = SendingTime { whenOver in
+      expire = whenOver
+      return { ended += 1 }
+    }
+    time.take()
+    expire?()
+    time.giveBack()
+    XCTAssertEqual(ended, 1)
+
+    time.take()
+    time.giveBack()
+    XCTAssertEqual(ended, 1, "iOS gave no more")
+    time.renew()
+    time.take()
+    time.giveBack()
+    XCTAssertEqual(ended, 2)
+  }
+
   func testAFailedCancelIsNotHidden() async throws {
     let alice = try await makeLinking()
     let flow = LinkFlow(side: .new, session: alice.manager)

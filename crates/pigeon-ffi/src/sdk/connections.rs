@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use pigeon_client::client::Client;
 use pigeon_client::relay::{self, LinkError, Listener};
 use pigeon_client::tls::ClientConfig;
 use tokio::time::{Instant, timeout_at};
@@ -109,6 +110,13 @@ impl MessagingClient {
     /// it when the device's network comes back or changes. It blocks shortly.
     pub fn reconnect(&self) -> Result<(), MessagingError> {
         self.restart()
+    }
+
+    /// Whether something for the user's other devices waits for a relay. Copies
+    /// for them leave up to 30 seconds late, so when your app goes to the
+    /// background, ask the system for time until this is false.
+    pub fn has_copies_to_send(&self) -> Result<bool, MessagingError> {
+        self.read(Client::has_copies_to_send)
     }
 
     /// Clears the push token and waits up to `budget_ms` until each of this

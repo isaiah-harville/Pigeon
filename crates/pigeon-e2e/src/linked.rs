@@ -38,7 +38,7 @@ pub fn reading(world: &World, name: &str) -> Peer {
     peer
 }
 
-fn step(peer: &Peer) -> Option<LinkStep> {
+pub fn step(peer: &Peer) -> Option<LinkStep> {
     let pending = peer.client().pending_link().expect("pending link");
     pending.map(|pending| pending.step)
 }
@@ -49,12 +49,18 @@ pub fn linked(peer: &Peer) -> Vec<MemberId> {
 }
 
 pub fn link(old: &mut Peer, new: &mut Peer) {
+    agree(old, new);
+    confirm(old, new);
+}
+
+/// Up to the prompt on `old`.
+pub fn agree(old: &mut Peer, new: &mut Peer) {
     let offer = new.client().offer_link().expect("offer");
     new.kick();
     old.client().scan_link(&offer.text).expect("scan");
     old.kick();
     type_code(old, new);
-    confirm(old, new);
+    await_prompt(old, new);
 }
 
 /// As when the device the user has has no camera.
@@ -64,6 +70,7 @@ pub fn link_by_scanning_the_old_one(old: &mut Peer, new: &mut Peer) {
     new.client().scan_link_as_new(&offer.text).expect("scan");
     new.kick();
     type_code(new, old);
+    await_prompt(old, new);
     confirm(old, new);
 }
 
@@ -79,10 +86,13 @@ fn type_code(scanner: &mut Peer, scanned: &mut Peer) {
     scanned.kick();
 }
 
-fn confirm(old: &mut Peer, new: &mut Peer) {
+fn await_prompt(old: &mut Peer, new: &mut Peer) {
     run_until("prompt", &mut [old, new], |peers| {
         step(peers[0]) == Some(LinkStep::Confirm)
     });
+}
+
+fn confirm(old: &mut Peer, new: &mut Peer) {
     let device = new.client().member_id();
     old.client().confirm_link(&device).expect("confirm");
     old.kick();

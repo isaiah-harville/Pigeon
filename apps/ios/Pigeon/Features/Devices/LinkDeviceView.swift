@@ -12,7 +12,9 @@ struct LinkDeviceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           if !flow.isLinked {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: stop) }
+            ToolbarItem(placement: .cancellationAction) {
+              Button(isFinishing ? "Close" : "Cancel", action: stop)
+            }
           }
         }
     }
@@ -38,7 +40,11 @@ struct LinkDeviceView: View {
     }
   }
 
+  /// The device is linked by then, and hears of it also if the user leaves.
+  private var isFinishing: Bool { flow.step == .finishing }
+
   private func stop() {
-    if flow.cancel() { dismiss() }
+    let wasFinishing = isFinishing
+    if flow.cancel() || wasFinishing { dismiss() }
   }
 }

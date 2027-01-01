@@ -11,6 +11,7 @@ extension SessionManager {
 
   func setAppActive(_ active: Bool) {
     presenter.setAppActive(active)
+    keepSending()
     guard active, isUnlocked, !isIdentityMoveFrozen else { return }
     command { try $0.keysAvailable() }
     preloadGroupSigningKeys()

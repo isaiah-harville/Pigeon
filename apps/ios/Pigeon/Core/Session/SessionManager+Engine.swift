@@ -26,6 +26,7 @@ extension SessionManager {
   /// Takes everything pending. A save that fails stops messaging; the engine
   /// still holds the event and hands it over at the next launch.
   func absorbEngineEvents() {
+    defer { keepSending() }
     do {
       try recordEngineEvents()
       try refreshFromEngine()

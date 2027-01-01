@@ -138,6 +138,7 @@ extension SessionManager {
   /// What is shown stays under `history` until another engine opens, so a save
   /// that changes no message still lands and any other fails.
   func releaseEngine() {
+    sendingTime.giveBack()
     engineUpdates?.cancel()
     engineUpdates = nil
     connections = nil

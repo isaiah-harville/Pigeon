@@ -12,6 +12,7 @@ final class SessionManager {
   @ObservationIgnored var connections: EngineConnections?
   @ObservationIgnored var engineUpdates: Task<Void, Never>?
   @ObservationIgnored var background: (any BackgroundReceiving)?
+  @ObservationIgnored var sendingTime = SendingTime(begin: SendingTime.fromSystem)
   /// Opens the engine for an unlocked store. Tests hand over a fake.
   @ObservationIgnored var openEngine:
     @MainActor (SessionManager, EncryptedStore) async throws -> any MessagingClientProtocol

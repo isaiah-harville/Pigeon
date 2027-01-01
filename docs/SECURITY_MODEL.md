@@ -1333,7 +1333,13 @@ Pigeon keeps the trust cost low:
     entries arrive together. So the relay can tell which mailboxes belong to one
     person. The copies for the sender's own devices could show it who talks to whom.
     They go over a connection of their own, 2 to 30 seconds later. That makes the
-    link harder to see and does not hide it.
+    link harder to see and does not hide it. The notice that tells a new device it
+    was linked goes over that connection at once, because the user may close the
+    app. The user's contacts hear of the new device at the same moment. So a relay
+    that has both mailboxes sees entries of the same class go to both from one
+    address, and can guess that the new mailbox is the user's. It could already
+    guess that from the notes that link a device, which go back and forth between
+    the two at once.
   - It also sees each item's delivery class
     ([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)): a
     `quiet` entry is probably an edit, delete, or read receipt, and a `live`
