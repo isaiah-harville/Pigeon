@@ -140,9 +140,8 @@ file, and compare a random mix of chats before and after. Fixtures that released
 
 ## Unit 2: iCloud history and the recovery key
 
-**Built, and hidden until the portal work below is done.** The entry in the menu shows only
-in a build whose `Info.plist` names the CloudKit container, and a check keeps that name and
-the entitlement together. A [draft for the privacy policy](icloud-history-privacy-draft.md)
+**In the app from 2.9.0.** The entry in the menu shows only in a build whose `Info.plist` names
+the CloudKit container, and a check keeps that name and the entitlement together. A [draft for the privacy policy](icloud-history-privacy-draft.md)
 waits for the maintainer.
 
 ### Settings
@@ -153,7 +152,8 @@ it on.
 - **Keep history in iCloud**, off. The text above the switch: "Pigeon encrypts your
   messages on this phone and keeps a copy in your iCloud. Your other devices with the same
   Apple Account can read them. Apple can't, and neither can we. Anyone who can use one of
-  those devices can." It then syncs the old messages and shows how far it is.
+  those devices can. People who share one Apple Account would
+  share one history, and could read each other's messages." It then syncs the old messages and shows how far it is.
 - **Recovery key**, offered once iCloud history is on. The app shows the 56 characters once
   and asks the user to type them back.
 - **Last synced**, and one line when something is wrong.

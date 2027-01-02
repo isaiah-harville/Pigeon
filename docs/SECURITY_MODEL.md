@@ -1118,7 +1118,8 @@ shows that message. Someone with the database file and no key learns the same
 counts, and which entries share a chat and a day. Whoever holds a history key reads
 every entry under it and can add entries, including deletions. A device that was
 removed from the account but still gets the synced keys is one of them. With
-iCloud, that is anyone who controls a device in the user's iCloud Keychain. Apple also
+iCloud, that is anyone who controls a device in the user's iCloud Keychain. People who
+share one Apple Account share one history in the Pigeon app. Apple also
 sees which iCloud user has history in the app's container.
 
 #### Old messages on a new device
